@@ -679,6 +679,29 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       });
     });
 
+    const SQFT_PER_ACRE = 43560;
+    const rawLotSqft = (initial['Lot (Square Feet)'] ?? '').replace(/[,\s]/g, '');
+    const rawLotAcres = (initial['Lot (Acres)'] ?? '').replace(/[,\s]/g, '');
+    const parsedLotSqft = rawLotSqft !== '' ? Number(rawLotSqft) : NaN;
+    const parsedLotAcres = rawLotAcres !== '' ? Number(rawLotAcres) : NaN;
+
+    if (Number.isFinite(parsedLotSqft) && parsedLotSqft > 0) {
+      const expectedSqftFromAcres =
+        Number.isFinite(parsedLotAcres) && parsedLotAcres > 0
+          ? parsedLotAcres * SQFT_PER_ACRE
+          : null;
+      const isAcresMissingOrMismatched =
+        expectedSqftFromAcres === null ||
+        Math.abs(expectedSqftFromAcres - parsedLotSqft) > Math.max(50, parsedLotSqft * 0.02);
+      if (isAcresMissingOrMismatched) {
+        initial['Lot (Acres)'] = String(Number((parsedLotSqft / SQFT_PER_ACRE).toFixed(4)));
+      }
+    } else if (Number.isFinite(parsedLotAcres) && parsedLotAcres > 0) {
+      initial['Lot (Square Feet)'] = formatDollarInput(
+        Number((parsedLotAcres * SQFT_PER_ACRE).toFixed(2))
+      );
+    }
+
     const localTemplates = loadLocalTextTemplates();
     const resolvedTemplates: TextMessageTemplatesConfig = {
       ...DEFAULT_TEXT_MESSAGE_TEMPLATES,
