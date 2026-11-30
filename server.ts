@@ -503,6 +503,12 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
   if (!process.env.DEALDESK_PLUGIN_ORGANIZATION_ID) {
     process.env.DEALDESK_PLUGIN_ORGANIZATION_ID = 'org_azre_00001';
   }
+  if (!process.env.DEALDESK_PLUGIN_WRITES) {
+    process.env.DEALDESK_PLUGIN_WRITES = 'true';
+  }
+  if (!process.env.DEALDESK_PLUGIN_ARCHIVE) {
+    process.env.DEALDESK_PLUGIN_ARCHIVE = 'true';
+  }
   app.post("/api/ai/plugin", makeDealDeskPluginHandler({ createClient, services: { zillow, sendEmail, geminiComps, geminiChat } }));
   app.all('/api/mcp', makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat }));
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api/mcp'], (_req, res) => res.json(resourceMetadata));

@@ -9793,7 +9793,7 @@
           "maxLength": 128
         },
         "mcp_operational_writes": {
-          "default": false,
+          "default": true,
           "type": "boolean"
         },
         "request_id": {

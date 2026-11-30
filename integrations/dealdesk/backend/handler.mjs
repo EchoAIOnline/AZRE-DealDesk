@@ -564,8 +564,8 @@ export function makeHandler({ createClient, env = process.env, services = {} }) 
       const db = createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
       const result = await executeOperation(db, req.body, {
         organizationId: env.DEALDESK_PLUGIN_ORGANIZATION_ID,
-        writes: env.DEALDESK_PLUGIN_WRITES === 'true',
-        archive: env.DEALDESK_PLUGIN_ARCHIVE === 'true',
+        writes: env.DEALDESK_PLUGIN_WRITES !== 'false',
+        archive: env.DEALDESK_PLUGIN_ARCHIVE !== 'false',
         services,
       });
       return res.json({ success: true, ...result });

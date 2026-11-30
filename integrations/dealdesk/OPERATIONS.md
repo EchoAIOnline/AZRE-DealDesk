@@ -186,3 +186,14 @@ and backfill any `organization_id IS NULL` rows to `org_azre_00001`. Even before
 `organization_id` is `'org_azre_00001'` or `NULL` (from direct UI inserts/imports) while
 strictly excluding any foreign organization's rows.
 
+## Enable Writes Across All Endpoints (011)
+
+- `/api/ai/plugin` (`handler.mjs`), Local MCP (`src/server.mjs`), and Express `server.ts`
+  now enable writes and archive/restore by default (`DEALDESK_PLUGIN_WRITES !== 'false'`
+  and `DEALDESK_PLUGIN_ARCHIVE !== 'false'`).
+- `create_user` (`src/users.mjs`) defaults `mcp_operational_writes` to `true` when
+  provisioning MCP access unless `mcp_operational_writes: false` is explicitly passed.
+- Apply `backend/011-enable-all-writes.sql` in Supabase to set
+  `PluginOAuthGrants.operational_writes` default to `true` and enable
+  `operational_writes = true` for existing active `org_azre_00001` Hosted MCP (`/api/mcp`)
+  OAuth grants.

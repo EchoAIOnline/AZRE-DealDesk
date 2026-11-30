@@ -244,6 +244,15 @@ test('hosted transport exposes all 63 user-capability tools across all tables, d
  const legacyRow=(await client.callTool({name:'get_off_market_property',arguments:{property_id:505}})).structuredContent.record;
  const legacyUpdated=(await client.callTool({name:'update_off_market_property',arguments:{property_id:505,expected_revision:legacyRow._revision,fields:{Interested:false}}})).structuredContent.record;
  assert.equal(legacyUpdated.Interested,false);
+ // Apply 011 migration: enables operational_writes on existing active grants and defaults new grants to true
+ const roUser=randomUUID(), roClient=randomUUID();
+ await pg.query('INSERT INTO "PluginOAuthGrants" (client_id,user_id,organization_id,resource,enabled) VALUES ($1,$2,$3,$4,true)',[roClient,roUser,ORGANIZATION,RESOURCE]);
+ assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[roUser])).rows[0].operational_writes,false);
+ await pg.exec(await readFile(new URL('../backend/011-enable-all-writes.sql',import.meta.url),'utf8'));
+ assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[roUser])).rows[0].operational_writes,true);
+ const futureUser=randomUUID();
+ await pg.query('INSERT INTO "PluginOAuthGrants" (client_id,user_id,organization_id,resource,enabled) VALUES ($1,$2,$3,$4,true)',[randomUUID(),futureUser,ORGANIZATION,RESOURCE]);
+ assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[futureUser])).rows[0].operational_writes,true);
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);
  const before=(await pg.query('SELECT count(*)::int n FROM "PluginMutationAudit"')).rows[0].n;

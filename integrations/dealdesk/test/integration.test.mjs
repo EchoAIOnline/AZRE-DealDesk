@@ -97,6 +97,20 @@ test('write and archive gates enforced independently on both layers',async()=>{
   await assert.rejects(executeOperation(db,{action:'create',table:'Deals',request_id:randomUUID(),payload:{address:'Blocked'}},{...config,writes:false}),{code:'WRITES_DISABLED'});
   const row=await fixture('Deals',{address:'Archive gate'});
   await assert.rejects(executeOperation(db,{action:'archive',table:'Deals',id:row.id,expected_revision:0,reason:'test'},{...config,archive:false}),{code:'ARCHIVE_DISABLED'});
+  const key='default-writes-key-'.repeat(2), app=express();app.use(express.json());
+  app.post('/default',makeHandler({createClient:()=>db,env:{DEALDESK_PLUGIN_API_KEY:key,DEALDESK_PLUGIN_ORGANIZATION_ID:config.organizationId,SUPABASE_SERVICE_ROLE_KEY:'test-only',VITE_SUPABASE_URL:'https://db.example'}}));
+  app.post('/disabled',makeHandler({createClient:()=>db,env:{DEALDESK_PLUGIN_API_KEY:key,DEALDESK_PLUGIN_ORGANIZATION_ID:config.organizationId,SUPABASE_SERVICE_ROLE_KEY:'test-only',VITE_SUPABASE_URL:'https://db.example',DEALDESK_PLUGIN_WRITES:'false',DEALDESK_PLUGIN_ARCHIVE:'false'}}));
+  const listener=app.listen(0,'127.0.0.1'); await once(listener,'listening');
+  const baseUrl=`http://127.0.0.1:${listener.address().port}`;
+  try {
+    const reqId=randomUUID();
+    const created=await fetch(baseUrl+'/default',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},body:JSON.stringify({action:'create',table:'Deals',request_id:reqId,payload:{address:'Default Enabled Deal'}})});
+    assert.equal(created.status,200);
+    const archived=await fetch(baseUrl+'/default',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},body:JSON.stringify({action:'archive',table:'Deals',id:reqId,expected_revision:0,reason:'test'})});
+    assert.equal(archived.status,200);
+    const blocked=await fetch(baseUrl+'/disabled',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},body:JSON.stringify({action:'create',table:'Deals',request_id:randomUUID(),payload:{address:'Blocked'}})});
+    assert.equal(blocked.status,403);
+  } finally {await new Promise(resolve=>listener.close(resolve));}
 });
 test('backend HTTP authentication and real client round trip',async()=>{
   const key='test-plugin-key-'.repeat(4), app=express();app.use(express.json());

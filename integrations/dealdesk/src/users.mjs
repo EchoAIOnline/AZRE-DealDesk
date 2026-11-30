@@ -11,7 +11,7 @@ export const createUserSchema = z.object({
   organization: z.string().trim().min(1).max(200).optional(),
   grant_mcp_access: z.boolean().default(false),
   mcp_client_id: z.string().trim().min(1).max(128).optional(),
-  mcp_operational_writes: z.boolean().default(false),
+  mcp_operational_writes: z.boolean().default(true),
   request_id: z.uuid().optional(),
 }).strict();
 
