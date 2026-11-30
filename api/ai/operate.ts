@@ -272,15 +272,30 @@ export default async function handler(req: any, res: any) {
         break;
       }
       case "append_note": {
-        const noteText = body.note || payload?.note || body.text;
-        if (id === undefined || !noteText) {
-          return res.status(400).json({ error: "Missing id or note text for append_note" });
+        const rawNote = body.note ?? payload?.note ?? body.text;
+        const noteText = typeof rawNote === "string" ? rawNote.trim() : "";
+        if (id === undefined || !noteText || noteText.length > 5000) {
+          return res.status(400).json({ error: "Missing id or valid note text (1-5000 chars) for append_note" });
         }
         const noteField = table === "Deals" || table === "JVDeals" ? "logs" : table === "OffMarketProperties" ? "Notes" : "notes";
         const { data: existingRows, error: fetchErr } = await supabase.from(table).select("*").eq("id", id);
         if (fetchErr) return res.status(400).json({ error: fetchErr.message });
         if (!existingRows?.length) return res.status(404).json({ error: "Record not found" });
-        const prev = Array.isArray(existingRows[0][noteField]) ? existingRows[0][noteField] : [];
+        const rawPrev = existingRows[0][noteField];
+        let prev: unknown[] = [];
+        if (Array.isArray(rawPrev)) {
+          prev = rawPrev;
+        } else if (typeof rawPrev === "string") {
+          try {
+            const parsed = JSON.parse(rawPrev);
+            if (Array.isArray(parsed)) prev = parsed;
+            else if (typeof parsed === "string" && parsed.trim()) prev = [parsed];
+          } catch {
+            if (rawPrev.trim()) prev = [rawPrev];
+          }
+        } else if (rawPrev != null) {
+          return res.status(400).json({ error: "Existing notes are not in a supported array or text format" });
+        }
         const entry = `${new Date().toISOString()} | DealDesk API | ${noteText}`;
         const noteRes = await supabase.from(table).update({ [noteField]: [entry, ...prev] }).eq("id", id).select();
         result = sanitizeData(table, noteRes.data);

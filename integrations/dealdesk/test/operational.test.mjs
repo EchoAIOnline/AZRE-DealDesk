@@ -130,7 +130,7 @@ test('audit is atomic, attributed and retains before/after values; ordinary role
  assert.equal((await pg.query('SELECT title FROM "PluginTasks" WHERE id=$1',[task.id])).rows[0].title,'Test follow-up');
  await pg.exec('DROP TRIGGER reject_audit ON "PluginMutationAudit";');
 });
-test('hosted transport exposes all 63 user-capability tools across all tables, dashboard, activity feed, and user creation',async()=>{
+test('hosted transport exposes all 64 user-capability tools across all tables, dashboard, activity feed, and user creation',async()=>{
  await pg.query('INSERT INTO "OffMarketProperties"(id,"Address","City","State","Zip","Interested","Trash",organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8),($9,$10,$11,$12,$13,$14,$15,$16)',[501,'501 Scouter Way','Decatur','GA','30030',true,false,ORGANIZATION,505,'505 UI Legacy Dr','Atlanta','GA','30306',true,false,null]);
  await pg.query('UPDATE "OffMarketProperties" SET "Text Message 2 Sent"=true,"TMS 2 Date and Time"=$1 WHERE id=505',[new Date().toISOString()]);
  const server=createHostedServer(db,{
@@ -142,7 +142,7 @@ test('hosted transport exposes all 63 user-capability tools across all tables, d
    geminiChat:async input=>`Answer: ${input.message}`,
  });
  const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);const client=new Client({name:'test',version:'1'});await client.connect(b);
- const listed=await client.listTools();assert.equal(listed.tools.length,63);
+ const listed=await client.listTools();assert.equal(listed.tools.length,64);
  for(const [table,name] of [['Buyers','buyer'],['Agents','agent']]) await pg.query(`INSERT INTO "${table}"(id,name,organization_id) VALUES($1,$2,$3)`,[randomUUID(),name,ORGANIZATION]);
  for(const name of ['search_deals','search_buyers','search_agents','search_tasks','search_off_market_properties']) assert.ok((await client.callTool({name,arguments:{limit:1}})).structuredContent.records.length);
  for(const [name,table] of [['buyer','Buyers'],['agent','Agents']]) {const rid=(await pg.query(`SELECT id FROM "${table}" LIMIT 1`)).rows[0].id;assert.ok((await client.callTool({name:'get_'+name,arguments:{[name+'_id']:rid}})).structuredContent.record);}
@@ -273,12 +273,30 @@ test('hosted transport exposes all 63 user-capability tools across all tables, d
  assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[futureUser])).rows[0].operational_writes,true);
  await pg.exec(await readFile(new URL('../backend/012-offmarket-text-call-tries.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../backend/013-offmarket-valuation-comparables.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../backend/014-offmarket-notes.sql',import.meta.url),'utf8'));
  const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Text Message 2 Sent':true,'Called Owner Try 3':true,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
  assert.equal(omPost012['Text Message 2 Sent'],true);
  assert.equal(omPost012['Called Owner Try 3'],true);
  assert.equal(omPost012['Renovation ARV'],750000);
  assert.equal(omPost012['Renovation ARV Toggle'],true);
  assert.equal(omPost012['Renovation Comparable 2'].salePrice,750000);
+
+ // Append-only OffMarketProperties Notes via add_off_market_note & create_note (preserving plain-text UI notes and arrays)
+ await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Legacy UI plain-text seller note'),omPost012.id]);
+ const omNoteReq=randomUUID();
+ const omNote1=(await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent;
+ assert.equal(omNote1.record.Notes.length,2);
+ assert.equal(omNote1.record.Notes[0],'Legacy UI plain-text seller note');
+ assert.match(omNote1.record.Notes[1],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Spoke with owner; open to \$285k cash/);
+ assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent.replayed,true);
+ const omNote2=(await client.callTool({name:'create_note',arguments:{record_type:'OffMarketProperties',record_id:omPost012.id,text:'Follow-up call scheduled Friday'}})).structuredContent;
+ assert.equal(omNote2.record.Notes.length,3);
+ assert.equal(omNote2.record.Notes[0],'Legacy UI plain-text seller note');
+ assert.equal(omNote2.record.Notes[1],omNote1.note);
+ assert.match(omNote2.record.Notes[2],/Follow-up call scheduled Friday/);
+ await pg.query('INSERT INTO "OffMarketProperties"(id,"Address",organization_id) VALUES($1,$2,$3)',[509,'509 Foreign Org Ln','other']);
+ assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
+
  await client.callTool({name:'delete_off_market_property',arguments:{property_id:omPost012.id}});
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);

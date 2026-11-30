@@ -589,7 +589,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     () => property['New Construction ARV Toggle'] === true
   );
   const [compsError, setCompsError] = useState<string | null>(null);
-  const prevPropertyIdRef = useRef<number | null>(property.id);
+  const prevPropertyIdRef = useRef<number | null | undefined>(undefined);
 
   const buildTemplateContext = (ownerNum: 1 | 2 | 3 | 4, stateMap: Record<string, string>) => {
     const ownerFirstName = (stateMap[`Owner ${ownerNum} First Name`] || '').trim();

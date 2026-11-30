@@ -79,6 +79,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -99,6 +115,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -161,6 +193,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -181,6 +229,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -248,6 +312,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -268,6 +348,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -330,6 +426,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -364,6 +476,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -438,6 +566,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -458,6 +602,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -524,6 +684,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -544,6 +720,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -620,6 +812,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -669,6 +877,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -829,6 +1053,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -848,6 +1088,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -858,6 +1114,22 @@
       "properties": {},
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -944,6 +1216,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1001,6 +1289,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1024,6 +1328,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1042,6 +1362,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1100,6 +1436,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1119,6 +1471,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -1161,6 +1529,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -2156,6 +2540,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -3156,6 +3556,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -3236,6 +3652,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -3272,6 +3704,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -3303,6 +3751,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -3345,6 +3809,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -4347,6 +4827,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5355,6 +5851,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5391,6 +5903,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5422,6 +5950,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5625,6 +6169,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5833,6 +6393,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5869,6 +6445,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -5900,6 +6492,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6087,6 +6695,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6280,6 +6904,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6316,6 +6956,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6347,6 +7003,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6493,6 +7165,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6645,6 +7333,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6681,6 +7385,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6712,6 +7432,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -6762,6 +7498,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -8253,6 +9005,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -9749,6 +10517,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -9779,6 +10563,73 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "add_off_market_note",
+    "description": "Append a timestamped note to an Off-Market Scouter property in OffMarketProperties (\"Notes\") without replacing existing notes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "property_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "property_id",
+        "body"
+      ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -9848,6 +10699,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -9939,6 +10806,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10016,6 +10899,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10046,11 +10945,27 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
     "name": "create_note",
-    "description": "Append one internal note to Deals, JVDeals, Buyers, Agents, or Wholesalers.",
+    "description": "Append one internal note to Deals, JVDeals, Buyers, Agents, Wholesalers, or OffMarketProperties.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -10061,14 +10976,24 @@
             "JVDeals",
             "Buyers",
             "Agents",
-            "Wholesalers"
+            "Wholesalers",
+            "OffMarketProperties"
           ]
         },
         "record_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_-]+$"
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          ]
         },
         "text": {
           "type": "string",
@@ -10093,6 +11018,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10152,6 +11093,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10205,6 +11162,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10251,6 +11224,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10315,6 +11304,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10375,6 +11380,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10434,6 +11455,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10502,6 +11539,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   },
   {
@@ -10566,6 +11619,22 @@
       ],
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
     }
   }
 ]

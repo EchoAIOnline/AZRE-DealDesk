@@ -221,3 +221,15 @@ strictly excluding any foreign organization's rows.
   `"New Construction Comparable 3"`, with search filters for the two ARV toggle booleans.
 - `backend/013-offmarket-valuation-comparables.sql` ensures these columns exist and reloads
   the PostgREST schema cache (`NOTIFY pgrst, 'reload schema'`).
+
+## Off-Market Property Notes (014)
+
+- Apply `backend/014-offmarket-notes.sql` in Supabase to enable append-only writes to
+  `OffMarketProperties."Notes"` in `dealdesk_operational_mutation`.
+- Hosted MCP (`/api/mcp`) and Local MCP expose `add_off_market_note` (`property_id`, `body`,
+  optional `category`, `request_id` on Hosted / `expected_revision` on Local) and support
+  `record_type: "OffMarketProperties"` in `create_note`.
+- `/api/ai/plugin` (`action: "append_note"`, `table: "OffMarketProperties"`) and
+  `/api/ai/operate` (`action: "append_note"`, `table: "OffMarketProperties"`) append new
+  entries without overwriting existing `Notes` arrays or plain-text UI note entries.
+

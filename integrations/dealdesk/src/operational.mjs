@@ -383,6 +383,11 @@ export const operationalTools = [
     destructive: true,
   },
   {
+    name: 'add_off_market_note',
+    description: 'Append a timestamped note to an Off-Market Scouter property in OffMarketProperties ("Notes") without replacing existing notes.',
+    schema: z.object({ property_id: numericId, body: z.string().trim().min(1).max(5000), category: z.string().trim().min(1).max(80).optional(), request_id: z.uuid().optional() }).strict(),
+  },
+  {
     name: 'update_off_market_templates',
     description: 'Update or create the saved Off-Market SMS offer text message templates.',
     schema: z.object({ fields: offMarketTemplatesPatchSchema, request_id: z.uuid().optional() }).strict(),
@@ -409,10 +414,10 @@ export const operationalTools = [
   // Generic Note + Archive / Restore
   {
     name: 'create_note',
-    description: 'Append one internal note to Deals, JVDeals, Buyers, Agents, or Wholesalers.',
+    description: 'Append one internal note to Deals, JVDeals, Buyers, Agents, Wholesalers, or OffMarketProperties.',
     schema: z.object({
-      record_type: z.enum(['Deals', 'JVDeals', 'Buyers', 'Agents', 'Wholesalers']),
-      record_id: id,
+      record_type: z.enum(recordTypes),
+      record_id: recordId,
       text: z.string().trim().min(1).max(5000),
       category: z.string().trim().min(1).max(80).optional(),
       request_id: z.uuid().optional(),
@@ -496,7 +501,7 @@ function inferTable(name, args) {
   if (name === 'move_contact') return args.target_table;
   if (name.includes('jv_deal')) return 'JVDeals';
   if (name.includes('wholesaler')) return 'Wholesalers';
-  if (name.includes('off_market_property')) return 'OffMarketProperties';
+  if (name.includes('off_market_property') || name === 'add_off_market_note') return 'OffMarketProperties';
   if (name.includes('off_market_templates')) return 'OffMarketOfferTextMessageGenerator';
   if (name.includes('task')) return 'PluginTasks';
   if (name.includes('buyer')) return 'Buyers';
@@ -540,7 +545,9 @@ export async function mutate(db, name, input, identity, source = name) {
             ? 'add_agent_note'
             : args.record_type === 'Wholesalers'
               ? 'add_wholesaler_note'
-              : 'add_deal_note';
+              : args.record_type === 'OffMarketProperties'
+                ? 'add_off_market_note'
+                : 'add_deal_note';
     rpcSource = source || 'create_note';
     rpcNote = args.text;
   } else if (name === 'update_off_market_templates') {

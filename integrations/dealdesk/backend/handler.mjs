@@ -130,6 +130,28 @@ function splitAgentName(name) {
   };
 }
 
+function parseExistingNotes(raw, table) {
+  if (raw == null || raw === '') return [];
+  let parsed = raw;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      if (table === 'OffMarketProperties') {
+        return parsed.trim() ? [parsed] : [];
+      }
+      fail('INVALID_RECORD', 'Existing notes need repair before appending.');
+    }
+  }
+  if (typeof parsed === 'string' && table === 'OffMarketProperties') {
+    return parsed.trim() ? [parsed] : [];
+  }
+  if (!Array.isArray(parsed)) {
+    fail('INVALID_RECORD', 'Existing notes are not an array.');
+  }
+  return parsed;
+}
+
 export async function executeOperation(db, input, config) {
   const req = requestSchema.parse(input);
   const org = config.organizationId;
@@ -519,11 +541,7 @@ export async function executeOperation(db, input, config) {
       fail('INVALID_REQUEST', 'Notes require a valid record type and nonempty text.');
     }
     const field = noteFieldFor(table);
-    let previous = row[field] || [];
-    if (typeof previous === 'string') {
-      try { previous = JSON.parse(previous); } catch { fail('INVALID_RECORD', 'Existing notes need repair before appending.'); }
-    }
-    if (!Array.isArray(previous)) fail('INVALID_RECORD', 'Existing notes are not an array.');
+    const previous = parseExistingNotes(row[field], table);
     patch = { [field]: [`${new Date().toISOString()} | DealDesk plugin | ${req.note}`, ...previous] };
   } else if (req.action === 'archive') {
     if (!req.reason) fail('INVALID_REQUEST', 'An archive reason is required.');

@@ -232,6 +232,24 @@ define(
   true,
 );
 define(
+  'add_off_market_note',
+  'Append a timestamped note to an Off-Market Scouter property in OffMarketProperties ("Notes") without replacing existing entries.',
+  z.object({
+    property_id: numericId,
+    body: z.string().trim().min(1).max(5000),
+    category: z.string().trim().min(1).max(80).optional(),
+    ...mutation,
+  }).strict(),
+  true,
+  (args, client) => client.operate({
+    action: 'append_note',
+    table: 'OffMarketProperties',
+    id: args.property_id,
+    note: args.category ? `[${args.category}] ${args.body}` : args.body,
+    expected_revision: args.expected_revision,
+  }),
+);
+define(
   'get_off_market_templates',
   offMarketTools[2].description,
   offMarketTools[2].schema,

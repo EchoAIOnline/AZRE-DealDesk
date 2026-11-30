@@ -198,6 +198,16 @@ test('full user capabilities: lockBoxCode, Agents/Wholesalers/JVDeals/OffMarket 
   const omFiltered=await invoke('search_off_market_properties',{filters:{'Text Message 2 Sent':true,'TMS 2 Date and Time':tms2Ts,'Called Owner Try 3':true,'Called Try 3 Date and Time':call3Ts,'Renovation ARV Toggle':true,'New Construction ARV Toggle':false}},{client:{operate:run}});
   assert.equal(omFiltered.records.length,1);
   assert.equal(omFiltered.records[0].id,om.id);
+  await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Existing UI modal plain note'),om.id]);
+  const omReadBeforeNote=(await run({action:'read',table:'OffMarketProperties',id:om.id})).records[0];
+  const omNoted=(await invoke('add_off_market_note',{property_id:om.id,body:'Called owner, left voicemail',category:'Call',expected_revision:omReadBeforeNote._revision},{client:{operate:run},writes:true})).record;
+  assert.equal(omNoted.Notes.length,2);
+  assert.match(omNoted.Notes[0],/\[Call\] Called owner, left voicemail/);
+  assert.equal(omNoted.Notes[1],'Existing UI modal plain note');
+  const omNoted2=(await invoke('create_note',{record_type:'OffMarketProperties',record_id:om.id,text:'Owner texted back',expected_revision:omNoted._revision},{client:{operate:run},writes:true})).record;
+  assert.equal(omNoted2.Notes.length,3);
+  assert.match(omNoted2.Notes[0],/Owner texted back/);
+  assert.equal(omNoted2.Notes[2],'Existing UI modal plain note');
   await run({action:'delete',table:'OffMarketProperties',id:om.id});
   await pg.query('INSERT INTO "OffMarketProperties"(id,"Address","City","State",organization_id) VALUES($1,$2,$3,$4,$5),($6,$7,$8,$9,$10)',[801,'801 UI Imported Rd','Roswell','GA',null,802,'802 Other Org Rd','Atlanta','GA','other']);
   const masterRun=r=>executeOperation(db,r,{...config,organizationId:'org_azre_00001'});
