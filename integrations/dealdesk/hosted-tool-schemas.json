@@ -754,10 +754,52 @@
             "Trash": {
               "type": "boolean"
             },
-            "Text Message Sent": {
+            "Text Message 1 Sent": {
               "type": "boolean"
             },
-            "Owner Called": {
+            "Text Message 2 Sent": {
+              "type": "boolean"
+            },
+            "Text Message 3 Sent": {
+              "type": "boolean"
+            },
+            "TMS 1 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "TMS 2 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "TMS 3 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "Called Owner Try 1": {
+              "type": "boolean"
+            },
+            "Called Owner Try 2": {
+              "type": "boolean"
+            },
+            "Called Owner Try 3": {
+              "type": "boolean"
+            },
+            "Called Try 1 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "Called Try 2 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "Called Try 3 Date and Time": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "Renovation ARV Toggle": {
+              "type": "boolean"
+            },
+            "New Construction ARV Toggle": {
               "type": "boolean"
             }
           },
@@ -7779,13 +7821,25 @@
                 }
               ]
             },
-            "Text Message Sent": {
+            "Text Message 1 Sent": {
               "type": [
                 "boolean",
                 "null"
               ]
             },
-            "TMS Date and Time": {
+            "Text Message 2 Sent": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Text Message 3 Sent": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "TMS 1 Date and Time": {
               "anyOf": [
                 {
                   "type": "string",
@@ -7796,13 +7850,69 @@
                 }
               ]
             },
-            "Owner Called": {
+            "TMS 2 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "TMS 3 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Owner Try 1": {
               "type": [
                 "boolean",
                 "null"
               ]
             },
-            "Called Date and Time": {
+            "Called Owner Try 2": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Called Owner Try 3": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Called Try 1 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Try 2 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Try 3 Date and Time": {
               "anyOf": [
                 {
                   "type": "string",
@@ -7837,6 +7947,294 @@
                   "type": "null"
                 }
               ]
+            },
+            "Renovation ARV": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Renovation ARV Toggle": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "New Construction ARV": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "New Construction ARV Toggle": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Renovation Comparable 1": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "Renovation Comparable 2": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "Renovation Comparable 3": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 1": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 2": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 3": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
             }
           },
           "required": [
@@ -8925,13 +9323,25 @@
                 }
               ]
             },
-            "Text Message Sent": {
+            "Text Message 1 Sent": {
               "type": [
                 "boolean",
                 "null"
               ]
             },
-            "TMS Date and Time": {
+            "Text Message 2 Sent": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Text Message 3 Sent": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "TMS 1 Date and Time": {
               "anyOf": [
                 {
                   "type": "string",
@@ -8942,13 +9352,69 @@
                 }
               ]
             },
-            "Owner Called": {
+            "TMS 2 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "TMS 3 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Owner Try 1": {
               "type": [
                 "boolean",
                 "null"
               ]
             },
-            "Called Date and Time": {
+            "Called Owner Try 2": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Called Owner Try 3": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Called Try 1 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Try 2 Date and Time": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Called Try 3 Date and Time": {
               "anyOf": [
                 {
                   "type": "string",
@@ -8983,6 +9449,294 @@
                   "type": "null"
                 }
               ]
+            },
+            "Renovation ARV": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "Renovation ARV Toggle": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "New Construction ARV": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000000000
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "New Construction ARV Toggle": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Renovation Comparable 1": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "Renovation Comparable 2": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "Renovation Comparable 3": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 1": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 2": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
+            },
+            "New Construction Comparable 3": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "saleDate": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "salePrice": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "sqft": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 10000000000
+                    },
+                    "softenerPercent": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "saleDate",
+                    "salePrice"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Existing Comparable JSON object; null clears this slot. Omitted slots are unchanged. No automatic comp filling."
             }
           },
           "additionalProperties": false

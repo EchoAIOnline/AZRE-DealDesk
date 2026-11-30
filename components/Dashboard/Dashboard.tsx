@@ -191,7 +191,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [activities, setActivities] = useState<ActivityLog[]>([]);
     const [loiLogs, setLoiLogs] = useState<ActivityLog[]>([]);
     const [ownerTextLogs, setOwnerTextLogs] = useState<ActivityLog[]>([]);
-    const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message Sent' | 'TMS Date and Time' | 'Owner Called' | 'Called Date and Time'>[]>([]);
+    const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>[]>([]);
     const [allUsers, setAllUsers] = useState<UserType[]>([]);
     const [selectedUserForLoi, setSelectedUserForLoi] = useState<string>(currentUser?.name || 'All');
     const [totalLoisTimeframe, setTotalLoisTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
@@ -241,7 +241,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
             try {
                 const PAGE_SIZE = 1000;
-                const rows: Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message Sent' | 'TMS Date and Time' | 'Owner Called' | 'Called Date and Time'>[] = [];
+                const rows: Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>[] = [];
                 const seenIds = new Set<number>();
                 let from = 0;
 
@@ -263,10 +263,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                             rows.push({
                                 id: row.id,
                                 created_at: row.created_at ?? null,
-                                'Text Message Sent': row['Text Message Sent'] ?? null,
-                                'TMS Date and Time': row['TMS Date and Time'] ?? null,
-                                'Owner Called': row['Owner Called'] ?? null,
-                                'Called Date and Time': row['Called Date and Time'] ?? null,
+                                'Text Message 1 Sent': row['Text Message 1 Sent'] ?? null,
+                                'Text Message 2 Sent': row['Text Message 2 Sent'] ?? null,
+                                'Text Message 3 Sent': row['Text Message 3 Sent'] ?? null,
+                                'TMS 1 Date and Time': row['TMS 1 Date and Time'] ?? null,
+                                'TMS 2 Date and Time': row['TMS 2 Date and Time'] ?? null,
+                                'TMS 3 Date and Time': row['TMS 3 Date and Time'] ?? null,
+                                'Called Owner Try 1': row['Called Owner Try 1'] ?? null,
+                                'Called Owner Try 2': row['Called Owner Try 2'] ?? null,
+                                'Called Owner Try 3': row['Called Owner Try 3'] ?? null,
+                                'Called Try 1 Date and Time': row['Called Try 1 Date and Time'] ?? null,
+                                'Called Try 2 Date and Time': row['Called Try 2 Date and Time'] ?? null,
+                                'Called Try 3 Date and Time': row['Called Try 3 Date and Time'] ?? null,
                             });
                         }
                     }
@@ -420,11 +428,44 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         }).length;
     }, [agents, agentConvosTimeframe]);
 
+    const getLatestActiveTimestamp = (pairs: Array<[boolean | null | undefined, string | null | undefined]>): string | null => {
+        let latestStr: string | null = null;
+        let latestMs = -Infinity;
+        for (const [flag, ts] of pairs) {
+            if (flag === true && ts) {
+                const ms = new Date(ts).getTime();
+                if (!Number.isNaN(ms) && ms > latestMs) {
+                    latestMs = ms;
+                    latestStr = ts;
+                }
+            }
+        }
+        return latestStr;
+    };
+
+    type OffMarketMetricRow = Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>;
+
+    const getOwnerTextTimestamp = (p: OffMarketMetricRow) =>
+        getLatestActiveTimestamp([
+            [p['Text Message 1 Sent'], p['TMS 1 Date and Time']],
+            [p['Text Message 2 Sent'], p['TMS 2 Date and Time']],
+            [p['Text Message 3 Sent'], p['TMS 3 Date and Time']],
+        ]);
+
+    const getOwnerCalledTimestamp = (p: OffMarketMetricRow) =>
+        getLatestActiveTimestamp([
+            [p['Called Owner Try 1'], p['Called Try 1 Date and Time']],
+            [p['Called Owner Try 2'], p['Called Try 2 Date and Time']],
+            [p['Called Owner Try 3'], p['Called Try 3 Date and Time']],
+        ]);
+
+    const hasAnyOwnerTextSent = (p: Pick<OffMarketProperty, 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent'>) =>
+        p['Text Message 1 Sent'] === true || p['Text Message 2 Sent'] === true || p['Text Message 3 Sent'] === true;
+
     const totalOwnerTextsSent = useMemo(() => {
         const startDate = getStartDateForTimeframe(totalOwnerTextsTimeframe);
         return offMarketProps.filter(p => {
-            if (p['Text Message Sent'] !== true) return false;
-            const dateStr = p['TMS Date and Time'];
+            const dateStr = getOwnerTextTimestamp(p);
             if (!dateStr) return false;
             return new Date(dateStr) >= startDate;
         }).length;
@@ -438,7 +479,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             counts[u.name] = 0;
         });
 
-        const propMap = new Map<string, Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message Sent' | 'TMS Date and Time' | 'Owner Called' | 'Called Date and Time'>>();
+        const propMap = new Map<string, OffMarketMetricRow>();
         offMarketProps.forEach(p => {
             propMap.set(String(p.id), p);
         });
@@ -449,14 +490,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             if (entityId) {
                 if (seenPropertyIds.has(entityId)) return;
                 const matchedProp = propMap.get(entityId);
-                if (matchedProp && matchedProp['Text Message Sent'] !== true) {
+                if (matchedProp && !hasAnyOwnerTextSent(matchedProp)) {
                     return;
                 }
                 seenPropertyIds.add(entityId);
             }
 
             const matchedProp = entityId ? propMap.get(entityId) : undefined;
-            const dateStr = matchedProp?.['TMS Date and Time'] || log.metadata?.tmsDateTime || log.created_at;
+            const dateStr = (matchedProp ? getOwnerTextTimestamp(matchedProp) : null) || log.metadata?.tmsDateTime || log.created_at;
             if (!dateStr) return;
 
             const dateToUse = new Date(dateStr);
@@ -473,8 +514,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const ownerConversationsCount = useMemo(() => {
         const startDate = getStartDateForTimeframe(ownerConvosTimeframe);
         return offMarketProps.filter(p => {
-            if (p['Owner Called'] !== true) return false;
-            const dateStr = p['Called Date and Time'];
+            const dateStr = getOwnerCalledTimestamp(p);
             if (!dateStr) return false;
             return new Date(dateStr) >= startDate;
         }).length;

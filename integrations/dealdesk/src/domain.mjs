@@ -236,11 +236,29 @@ export const offMarketPropertyFields = {
   Trash: z.boolean().nullable(),
   'My Estimated Offer': money.nullable(),
   'Text Message Generator': z.union([freeText, jsonRecord]).nullable(),
-  'Text Message Sent': z.boolean().nullable(),
-  'TMS Date and Time': freeText.nullable(),
-  'Owner Called': z.boolean().nullable(),
-  'Called Date and Time': freeText.nullable(),
+  'Text Message 1 Sent': z.boolean().nullable(),
+  'Text Message 2 Sent': z.boolean().nullable(),
+  'Text Message 3 Sent': z.boolean().nullable(),
+  'TMS 1 Date and Time': freeText.nullable(),
+  'TMS 2 Date and Time': freeText.nullable(),
+  'TMS 3 Date and Time': freeText.nullable(),
+  'Called Owner Try 1': z.boolean().nullable(),
+  'Called Owner Try 2': z.boolean().nullable(),
+  'Called Owner Try 3': z.boolean().nullable(),
+  'Called Try 1 Date and Time': freeText.nullable(),
+  'Called Try 2 Date and Time': freeText.nullable(),
+  'Called Try 3 Date and Time': freeText.nullable(),
   'Text Message Templates': z.union([jsonRecord, z.array(freeText)]).nullable(),
+  'Renovation ARV': money.nullable(),
+  'Renovation ARV Toggle': z.boolean().nullable(),
+  'New Construction ARV': money.nullable(),
+  'New Construction ARV Toggle': z.boolean().nullable(),
+  'Renovation Comparable 1': comparable,
+  'Renovation Comparable 2': comparable,
+  'Renovation Comparable 3': comparable,
+  'New Construction Comparable 1': comparable,
+  'New Construction Comparable 2': comparable,
+  'New Construction Comparable 3': comparable,
 };
 
 export const fields = {
@@ -480,7 +498,7 @@ export const searchFields = {
   Buyers: ['name', 'companyName', 'email', 'status', 'subscriptionStatus'],
   Agents: ['name', 'email', 'brokerage', 'doNotCall', 'acquisitionManager', 'investorFriendly', 'agreedToSend'],
   Wholesalers: ['name', 'companyName', 'email', 'status', 'wholesalerType', 'subscriptionStatus'],
-  OffMarketProperties: ['City', 'State', 'Zip', 'County', 'Subdivision', 'APN', 'Status', 'Property Type', 'Land Use', 'Owner Type', 'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message Sent', 'Owner Called'],
+  OffMarketProperties: ['City', 'State', 'Zip', 'County', 'Subdivision', 'APN', 'Status', 'Property Type', 'Land Use', 'Owner Type', 'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'TMS 1 Date and Time', 'TMS 2 Date and Time', 'TMS 3 Date and Time', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Called Try 1 Date and Time', 'Called Try 2 Date and Time', 'Called Try 3 Date and Time', 'Renovation ARV Toggle', 'New Construction ARV Toggle'],
   OffMarketOfferTextMessageGenerator: [],
   PluginTasks: ['entityType', 'entityId', 'status', 'assignee', 'priority'],
   Brokerages: ['name', 'email', 'phone'],
@@ -556,7 +574,8 @@ export function project(table, record) {
     '# of Fireplaces', 'Ownership Length (Months)', 'Owner Occupied', 'Vacant?',
     'Last Sale Amount', 'Open Mortgage Balance', 'Assessment Year', 'Assessed Total Value',
     'Assessed Land Value', 'Assessed Improvement Value', 'Market Value', 'Market Land Value',
-    'Market Improvement Value', 'Default Amount', 'Opening bid', 'My Estimated Offer'
+    'Market Improvement Value', 'Default Amount', 'Opening bid', 'My Estimated Offer',
+    'Renovation ARV', 'New Construction ARV'
   ]);
   const allowedKeys = publicFields[table] || Object.keys(record);
   const out = {};

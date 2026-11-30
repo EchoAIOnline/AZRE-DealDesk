@@ -521,9 +521,14 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 return sortBy === 'phone_included_first' ? (aHas ? -1 : 1) : (aHas ? 1 : -1);
             }
 
+            const hasAnyTextSent = (p: OffMarketProperty) =>
+                isFlagTrue(p['Text Message 1 Sent']) ||
+                isFlagTrue(p['Text Message 2 Sent']) ||
+                isFlagTrue(p['Text Message 3 Sent']);
+
             if (sortBy === 'sms_sent_first' || sortBy === 'sms_sent_last') {
-                const aSent = isFlagTrue(a['Text Message Sent']);
-                const bSent = isFlagTrue(b['Text Message Sent']);
+                const aSent = hasAnyTextSent(a);
+                const bSent = hasAnyTextSent(b);
                 if (aSent === bSent) return 0;
                 return sortBy === 'sms_sent_first' ? (aSent ? -1 : 1) : (aSent ? 1 : -1);
             }
@@ -531,7 +536,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             if (sortBy === 'phone_and_sms_first') {
                 const getScore = (p: OffMarketProperty) => {
                     const phone = hasPhone(p);
-                    const sms = isFlagTrue(p['Text Message Sent']);
+                    const sms = hasAnyTextSent(p);
                     if (phone && sms) return 3;
                     if (phone) return 2;
                     if (sms) return 1;
@@ -1638,7 +1643,12 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                         )}
 
                                         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100 dark:border-gray-800/80">
-                                            {ownerName || hasOwnerPhone || prop['Text Message Sent'] === true ? (
+                                            {(() => {
+                                                const hasAnySmsSent =
+                                                    prop['Text Message 1 Sent'] === true ||
+                                                    prop['Text Message 2 Sent'] === true ||
+                                                    prop['Text Message 3 Sent'] === true;
+                                                return ownerName || hasOwnerPhone || hasAnySmsSent ? (
                                                 <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 min-w-0">
                                                     {ownerName && (
                                                         <>
@@ -1654,7 +1664,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                             <Phone size={9} />
                                                         </span>
                                                     )}
-                                                    {prop['Text Message Sent'] === true && (
+                                                    {hasAnySmsSent && (
                                                         <span
                                                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/80 text-[9px] font-bold shrink-0"
                                                             title="Text Message Sent"
@@ -1664,9 +1674,10 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                         </span>
                                                     )}
                                                 </div>
-                                            ) : (
-                                                <div />
-                                            )}
+                                                ) : (
+                                                    <div />
+                                                );
+                                            })()}
                                             <button
                                                 type="button"
                                                 disabled={togglingInterestedId === prop.id}

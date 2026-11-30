@@ -30,8 +30,9 @@ import {
   StickyNote,
   MessageSquare,
   Edit3,
+  TrendingUp,
 } from 'lucide-react';
-import { OffMarketProperty } from '../../types';
+import { Comparable, OffMarketProperty } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
@@ -82,6 +83,85 @@ const formatDollarInput = (val: unknown): string => {
   const formattedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   const sign = isNegative ? '-' : '';
   return decPart !== null ? `${sign}${formattedInt}.${decPart}` : `${sign}${formattedInt}`;
+};
+
+const parseCurrencyInputNumber = (val: unknown): number => {
+  if (val === null || val === undefined) return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const cleaned = String(val).replace(/[^0-9.]/g, '');
+  if (!cleaned) return 0;
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatWholeNumberWithCommas = (val?: number | null): string => {
+  if (val === null || val === undefined || !Number.isFinite(val) || val === 0) return '';
+  return Math.round(val).toLocaleString('en-US');
+};
+
+const normalizeComparableInput = (raw: unknown): Comparable | null => {
+  if (!raw) return null;
+  let obj: any = raw;
+  if (typeof raw === 'string') {
+    try {
+      obj = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object') return null;
+  const address = typeof obj.address === 'string' ? obj.address : String(obj.address ?? '');
+  const saleDate = typeof obj.saleDate === 'string' ? obj.saleDate : String(obj.saleDate ?? '');
+  const salePrice = parseCurrencyInputNumber(obj.salePrice);
+  const sqft = obj.sqft !== undefined && obj.sqft !== null && obj.sqft !== '' ? parseCurrencyInputNumber(obj.sqft) : undefined;
+  const softenerPercent =
+    obj.softenerPercent !== undefined && obj.softenerPercent !== null && obj.softenerPercent !== ''
+      ? parseCurrencyInputNumber(obj.softenerPercent)
+      : undefined;
+  return {
+    address,
+    saleDate,
+    salePrice,
+    ...(sqft !== undefined ? { sqft } : {}),
+    ...(softenerPercent !== undefined ? { softenerPercent } : {}),
+  };
+};
+
+const serializeComparableForDb = (comp?: Comparable | null): Comparable | null => {
+  if (!comp) return null;
+  const address = String(comp.address ?? '').trim();
+  const saleDate = String(comp.saleDate ?? '').trim();
+  const salePrice = Number(comp.salePrice) || 0;
+  const sqft = comp.sqft !== undefined && comp.sqft !== null ? Number(comp.sqft) || 0 : 0;
+  const softenerPercent =
+    comp.softenerPercent !== undefined && comp.softenerPercent !== null
+      ? Number(comp.softenerPercent) || 0
+      : 0;
+  if (!address && !saleDate && salePrice <= 0 && sqft <= 0 && softenerPercent <= 0) {
+    return null;
+  }
+  return {
+    address,
+    saleDate,
+    salePrice,
+    ...(sqft > 0 ? { sqft } : {}),
+    ...(softenerPercent > 0 ? { softenerPercent } : {}),
+  };
+};
+
+const getComparableSoftenerArv = (comp?: Comparable | null): number => {
+  if (!comp || !comp.salePrice) return 0;
+  const price = Number(comp.salePrice) || 0;
+  const percent = Number(comp.softenerPercent) || 0;
+  return price - price * (percent / 100);
+};
+
+const computeAverageArvFromComps = (
+  comps: [Comparable | null, Comparable | null, Comparable | null]
+): number | null => {
+  const arvs = comps.map((c) => getComparableSoftenerArv(c)).filter((p) => p > 0);
+  if (arvs.length === 0) return null;
+  return Math.round(arvs.reduce((a, b) => a + b, 0) / arvs.length);
 };
 
 const formatCombinedAddress = (
@@ -312,6 +392,12 @@ const SECTIONS: SectionDef[] = [
     ],
   },
   {
+    id: 'valuation-comparables',
+    title: 'Valuation & Comparables',
+    icon: <TrendingUp size={14} />,
+    fields: [],
+  },
+  {
     id: 'valuation',
     title: 'Valuation & Equity',
     icon: <DollarSign size={14} />,
@@ -438,22 +524,72 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     ...(initialTemplates || {}),
   }));
   const [textMessageText, setTextMessageText] = useState('');
-  const [isTextMessageSent, setIsTextMessageSent] = useState<boolean>(
-    property['Text Message Sent'] === true
-  );
-  const [tmsDateTime, setTmsDateTime] = useState<string | null>(
-    property['TMS Date and Time'] ?? null
-  );
-  const [isMarkingTextSent, setIsMarkingTextSent] = useState(false);
-  const [isOwnerCalled, setIsOwnerCalled] = useState<boolean>(
-    property['Owner Called'] === true
-  );
-  const [calledDateTime, setCalledDateTime] = useState<string | null>(
-    property['Called Date and Time'] ?? null
-  );
-  const [isMarkingCalled, setIsMarkingCalled] = useState(false);
+  const [textSentStates, setTextSentStates] = useState<[boolean, boolean, boolean]>([
+    property['Text Message 1 Sent'] === true,
+    property['Text Message 2 Sent'] === true,
+    property['Text Message 3 Sent'] === true,
+  ]);
+  const [tmsDateTimes, setTmsDateTimes] = useState<[string | null, string | null, string | null]>([
+    property['TMS 1 Date and Time'] ?? null,
+    property['TMS 2 Date and Time'] ?? null,
+    property['TMS 3 Date and Time'] ?? null,
+  ]);
+  const [markingTextTry, setMarkingTextTry] = useState<1 | 2 | 3 | null>(null);
+  const [calledStates, setCalledStates] = useState<[boolean, boolean, boolean]>([
+    property['Called Owner Try 1'] === true,
+    property['Called Owner Try 2'] === true,
+    property['Called Owner Try 3'] === true,
+  ]);
+  const [calledDateTimes, setCalledDateTimes] = useState<[string | null, string | null, string | null]>([
+    property['Called Try 1 Date and Time'] ?? null,
+    property['Called Try 2 Date and Time'] ?? null,
+    property['Called Try 3 Date and Time'] ?? null,
+  ]);
+  const [markingCalledTry, setMarkingCalledTry] = useState<1 | 2 | 3 | null>(null);
   const [textGeneratorError, setTextGeneratorError] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+
+  const [renovationComps, setRenovationComps] = useState<[Comparable | null, Comparable | null, Comparable | null]>(() => [
+    normalizeComparableInput(property['Renovation Comparable 1']),
+    normalizeComparableInput(property['Renovation Comparable 2']),
+    normalizeComparableInput(property['Renovation Comparable 3']),
+  ]);
+  const [newConstructionComps, setNewConstructionComps] = useState<[Comparable | null, Comparable | null, Comparable | null]>(() => [
+    normalizeComparableInput(property['New Construction Comparable 1']),
+    normalizeComparableInput(property['New Construction Comparable 2']),
+    normalizeComparableInput(property['New Construction Comparable 3']),
+  ]);
+  const [renovationARV, setRenovationARV] = useState<number | null>(() => {
+    if (property['Renovation ARV'] !== null && property['Renovation ARV'] !== undefined) {
+      return Number(property['Renovation ARV']) || 0;
+    }
+    return computeAverageArvFromComps([
+      normalizeComparableInput(property['Renovation Comparable 1']),
+      normalizeComparableInput(property['Renovation Comparable 2']),
+      normalizeComparableInput(property['Renovation Comparable 3']),
+    ]);
+  });
+  const [newConstructionARV, setNewConstructionARV] = useState<number | null>(() => {
+    if (property['New Construction ARV'] !== null && property['New Construction ARV'] !== undefined) {
+      return Number(property['New Construction ARV']) || 0;
+    }
+    return computeAverageArvFromComps([
+      normalizeComparableInput(property['New Construction Comparable 1']),
+      normalizeComparableInput(property['New Construction Comparable 2']),
+      normalizeComparableInput(property['New Construction Comparable 3']),
+    ]);
+  });
+  const [renovationARVToggle, setRenovationARVToggle] = useState<boolean>(() => {
+    const newFlag = property['New Construction ARV Toggle'] === true;
+    return property['Renovation ARV Toggle'] !== null && property['Renovation ARV Toggle'] !== undefined
+      ? property['Renovation ARV Toggle'] === true
+      : !newFlag;
+  });
+  const [newConstructionARVToggle, setNewConstructionARVToggle] = useState<boolean>(
+    () => property['New Construction ARV Toggle'] === true
+  );
+  const [compsError, setCompsError] = useState<string | null>(null);
+  const prevPropertyIdRef = useRef<number | null>(property.id);
 
   const buildTemplateContext = (ownerNum: 1 | 2 | 3 | 4, stateMap: Record<string, string>) => {
     const ownerFirstName = (stateMap[`Owner ${ownerNum} First Name`] || '').trim();
@@ -556,26 +692,79 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       );
     }
 
-    setFormState(initial);
-    setTemplatesConfig(resolvedTemplates);
-    setSelectedOwner(nextOwner);
-    setSelectedTemplate(nextTemplate);
-    setTextMessageText(initialGeneratedText);
-    setIsTextMessageSent(property['Text Message Sent'] === true);
-    setTmsDateTime(property['TMS Date and Time'] ?? null);
-    setIsOwnerCalled(property['Owner Called'] === true);
-    setCalledDateTime(property['Called Date and Time'] ?? null);
-    setTextGeneratorError(null);
-    setIsTemplateModalOpen(false);
-    setSaveError(null);
+    const isSamePropertyUpdate = prevPropertyIdRef.current === property.id;
+    prevPropertyIdRef.current = property.id;
+
+    setTextSentStates([
+      property['Text Message 1 Sent'] === true,
+      property['Text Message 2 Sent'] === true,
+      property['Text Message 3 Sent'] === true,
+    ]);
+    setTmsDateTimes([
+      property['TMS 1 Date and Time'] ?? null,
+      property['TMS 2 Date and Time'] ?? null,
+      property['TMS 3 Date and Time'] ?? null,
+    ]);
+    setCalledStates([
+      property['Called Owner Try 1'] === true,
+      property['Called Owner Try 2'] === true,
+      property['Called Owner Try 3'] === true,
+    ]);
+    setCalledDateTimes([
+      property['Called Try 1 Date and Time'] ?? null,
+      property['Called Try 2 Date and Time'] ?? null,
+      property['Called Try 3 Date and Time'] ?? null,
+    ]);
+
+    const nextRenoComps: [Comparable | null, Comparable | null, Comparable | null] = [
+      normalizeComparableInput(property['Renovation Comparable 1']),
+      normalizeComparableInput(property['Renovation Comparable 2']),
+      normalizeComparableInput(property['Renovation Comparable 3']),
+    ];
+    const nextNewComps: [Comparable | null, Comparable | null, Comparable | null] = [
+      normalizeComparableInput(property['New Construction Comparable 1']),
+      normalizeComparableInput(property['New Construction Comparable 2']),
+      normalizeComparableInput(property['New Construction Comparable 3']),
+    ];
+    const nextNewToggle = property['New Construction ARV Toggle'] === true;
+    const nextRenoToggle =
+      property['Renovation ARV Toggle'] !== null && property['Renovation ARV Toggle'] !== undefined
+        ? property['Renovation ARV Toggle'] === true
+        : !nextNewToggle;
+
+    if (!isSamePropertyUpdate || justSavedRef.current) {
+      setFormState(initial);
+      setTemplatesConfig(resolvedTemplates);
+      setSelectedOwner(nextOwner);
+      setSelectedTemplate(nextTemplate);
+      setTextMessageText(initialGeneratedText);
+      setRenovationComps(nextRenoComps);
+      setNewConstructionComps(nextNewComps);
+      setRenovationARV(
+        property['Renovation ARV'] !== null && property['Renovation ARV'] !== undefined
+          ? Number(property['Renovation ARV']) || 0
+          : computeAverageArvFromComps(nextRenoComps)
+      );
+      setNewConstructionARV(
+        property['New Construction ARV'] !== null && property['New Construction ARV'] !== undefined
+          ? Number(property['New Construction ARV']) || 0
+          : computeAverageArvFromComps(nextNewComps)
+      );
+      setRenovationARVToggle(nextRenoToggle);
+      setNewConstructionARVToggle(nextNewToggle);
+      setCompsError(null);
+      setTextGeneratorError(null);
+      setIsTemplateModalOpen(false);
+      setSaveError(null);
+      setConfirmDelete(false);
+      setIsMoveMenuOpen(false);
+    }
     if (justSavedRef.current) {
       justSavedRef.current = false;
       setSaveSuccess(true);
-    } else {
+    } else if (!isSamePropertyUpdate) {
       setSaveSuccess(false);
     }
-    setConfirmDelete(false);
-    setIsMoveMenuOpen(false);
   }, [property]);
 
   useEffect(() => {
@@ -661,20 +850,24 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     if (saveSuccess) setSaveSuccess(false);
   };
 
-  const handleMarkTextMessageSent = async () => {
+  const handleMarkTextMessageSent = async (tryNum: 1 | 2 | 3) => {
+    const colName = `Text Message ${tryNum} Sent` as const;
+    const tsColName = `TMS ${tryNum} Date and Time` as const;
     if (isNewProperty) {
-      setTextGeneratorError('Please click Save first before marking Text Message Sent.');
+      setTextGeneratorError(`Please click Save first before marking ${colName}.`);
       return;
     }
-    setIsMarkingTextSent(true);
+    setMarkingTextTry(tryNum);
     setTextGeneratorError(null);
-    const nextSent = !isTextMessageSent;
+    const nextSent = !textSentStates[tryNum - 1];
+    const nextStates: [boolean, boolean, boolean] = [...textSentStates] as [boolean, boolean, boolean];
+    nextStates[tryNum - 1] = nextSent;
     const nextTimestamp = nextSent ? new Date().toISOString() : null;
     try {
       const nextGeneratorVal = textMessageText.trim() === '' ? null : textMessageText;
       const updatePayload: Record<string, any> = {
-        'Text Message Sent': nextSent,
-        'TMS Date and Time': nextTimestamp,
+        [colName]: nextSent,
+        [tsColName]: nextTimestamp,
       };
       if (nextSent) {
         updatePayload['Text Message Generator'] = nextGeneratorVal;
@@ -688,15 +881,20 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         .single();
 
       if (error) {
-        throw new Error(error.message || 'Failed to update Text Message Sent in Supabase.');
+        throw new Error(error.message || `Failed to update ${colName} in Supabase.`);
       }
 
       const saved = (data as OffMarketProperty) || {
         ...property,
         ...updatePayload,
       };
-      setIsTextMessageSent(nextSent);
-      setTmsDateTime(saved['TMS Date and Time'] ?? nextTimestamp);
+      const resolvedTs = saved[tsColName] ?? nextTimestamp;
+      setTextSentStates(nextStates);
+      setTmsDateTimes((prev) => {
+        const next: [string | null, string | null, string | null] = [...prev];
+        next[tryNum - 1] = resolvedTs;
+        return next;
+      });
       if (nextSent) {
         const displayAddr = formState['Address'] || property['Address'] || `Property #${property.id}`;
         activityLogService.logActivity(
@@ -704,35 +902,40 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           'OWNER_TEXT_SENT',
           'OFF_MARKET_PROPERTY',
           String(property.id),
-          `Sent text message to owner for ${displayAddr}`,
+          `Sent text message ${tryNum} to owner for ${displayAddr}`,
           {
             propertyId: property.id,
-            tmsDateTime: saved['TMS Date and Time'] ?? nextTimestamp,
+            textTry: tryNum,
+            tmsDateTime: resolvedTs,
           },
           displayAddr
         );
       }
       onPropertyUpdated?.(saved);
     } catch (err: any) {
-      setTextGeneratorError(err?.message || 'Failed to update Text Message Sent.');
+      setTextGeneratorError(err?.message || `Failed to update ${colName}.`);
     } finally {
-      setIsMarkingTextSent(false);
+      setMarkingTextTry(null);
     }
   };
 
-  const handleMarkCalled = async () => {
+  const handleMarkCalled = async (tryNum: 1 | 2 | 3) => {
+    const colName = `Called Owner Try ${tryNum}` as const;
+    const tsColName = `Called Try ${tryNum} Date and Time` as const;
     if (isNewProperty) {
-      setTextGeneratorError('Please click Save first before marking Called.');
+      setTextGeneratorError(`Please click Save first before marking Called - Try ${tryNum}.`);
       return;
     }
-    setIsMarkingCalled(true);
+    setMarkingCalledTry(tryNum);
     setTextGeneratorError(null);
-    const nextCalled = !isOwnerCalled;
+    const nextCalled = !calledStates[tryNum - 1];
+    const nextStates: [boolean, boolean, boolean] = [...calledStates] as [boolean, boolean, boolean];
+    nextStates[tryNum - 1] = nextCalled;
     const nextTimestamp = nextCalled ? new Date().toISOString() : null;
     try {
       const updatePayload: Record<string, any> = {
-        'Owner Called': nextCalled,
-        'Called Date and Time': nextTimestamp,
+        [colName]: nextCalled,
+        [tsColName]: nextTimestamp,
       };
 
       const { data, error } = await supabase
@@ -743,20 +946,25 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         .single();
 
       if (error) {
-        throw new Error(error.message || 'Failed to update Owner Called in Supabase.');
+        throw new Error(error.message || `Failed to update ${colName} in Supabase.`);
       }
 
       const saved = (data as OffMarketProperty) || {
         ...property,
         ...updatePayload,
       };
-      setIsOwnerCalled(nextCalled);
-      setCalledDateTime(saved['Called Date and Time'] ?? nextTimestamp);
+      const resolvedTs = saved[tsColName] ?? nextTimestamp;
+      setCalledStates(nextStates);
+      setCalledDateTimes((prev) => {
+        const next: [string | null, string | null, string | null] = [...prev];
+        next[tryNum - 1] = resolvedTs;
+        return next;
+      });
       onPropertyUpdated?.(saved);
     } catch (err: any) {
-      setTextGeneratorError(err?.message || 'Failed to update Owner Called.');
+      setTextGeneratorError(err?.message || `Failed to update ${colName}.`);
     } finally {
-      setIsMarkingCalled(false);
+      setMarkingCalledTry(null);
     }
   };
 
@@ -818,6 +1026,67 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     setTextMessageText(regenerated);
   };
 
+  const handleUpdateComp = (
+    kind: 'renovation' | 'newConstruction',
+    index: 0 | 1 | 2,
+    field: keyof Comparable,
+    value: any
+  ) => {
+    const updater = kind === 'newConstruction' ? setNewConstructionComps : setRenovationComps;
+    const currentList = kind === 'newConstruction' ? newConstructionComps : renovationComps;
+    const existing = currentList[index] || { address: '', saleDate: '', salePrice: 0 };
+    const updatedComp: Comparable = { ...existing, [field]: value };
+    const nextComps: [Comparable | null, Comparable | null, Comparable | null] = [...currentList] as [
+      Comparable | null,
+      Comparable | null,
+      Comparable | null
+    ];
+    nextComps[index] = updatedComp;
+    updater(nextComps);
+
+    if (field === 'salePrice' || field === 'softenerPercent') {
+      const avg = computeAverageArvFromComps(nextComps);
+      if (kind === 'newConstruction') {
+        setNewConstructionARV(avg);
+      } else {
+        setRenovationARV(avg);
+      }
+    }
+    if (saveSuccess) setSaveSuccess(false);
+    if (saveError) setSaveError(null);
+  };
+
+  const handleToggleArvMode = async (mode: 'renovation' | 'newConstruction') => {
+    const nextReno = mode === 'renovation';
+    const nextNew = mode === 'newConstruction';
+    setRenovationARVToggle(nextReno);
+    setNewConstructionARVToggle(nextNew);
+    if (saveSuccess) setSaveSuccess(false);
+    if (saveError) setSaveError(null);
+
+    if (!isNewProperty) {
+      const togglePayload = {
+        'Renovation ARV Toggle': nextReno,
+        'New Construction ARV Toggle': nextNew,
+      };
+      try {
+        const { data, error } = await supabase
+          .from('OffMarketProperties')
+          .update(togglePayload)
+          .eq('id', property.id)
+          .select()
+          .single();
+        if (error) {
+          throw new Error(error.message || 'Failed to update ARV toggle in Supabase.');
+        }
+        const saved = (data as OffMarketProperty) || { ...property, ...togglePayload };
+        onPropertyUpdated?.(saved);
+      } catch (err: any) {
+        setCompsError(err?.message || 'Failed to save ARV toggle selection.');
+      }
+    }
+  };
+
   const filteredSections = useMemo(() => {
     const q = fieldSearch.trim().toLowerCase();
     if (!q) {
@@ -825,6 +1094,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         ...section,
         showFullAddress: section.id === 'location',
         showFullMailingAddress: section.id === 'mailing',
+        showValuationComparables: section.id === 'valuation-comparables',
         showTextGenerator: section.id === 'text-message-generator',
       }));
     }
@@ -836,6 +1106,22 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         section.id === 'mailing' &&
         ('full owner mailing address'.includes(q) ||
           fullOwnerMailingAddress.toLowerCase().includes(q));
+      const compAddressesText = [...renovationComps, ...newConstructionComps]
+        .map((c) => c?.address || '')
+        .join(' ')
+        .toLowerCase();
+      const showValuationComparables =
+        section.id === 'valuation-comparables' &&
+        ('valuation & comparables'.includes(q) ||
+          'renovation arv'.includes(q) ||
+          'new construction arv'.includes(q) ||
+          'use renovation arv'.includes(q) ||
+          'use new construction arv'.includes(q) ||
+          'renovation comps'.includes(q) ||
+          'new construction comps'.includes(q) ||
+          'comparable'.includes(q) ||
+          'softener'.includes(q) ||
+          compAddressesText.includes(q));
       const showTextGenerator =
         section.id === 'text-message-generator' &&
         ('text message generator'.includes(q) ||
@@ -851,6 +1137,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         ...section,
         showFullAddress,
         showFullMailingAddress,
+        showValuationComparables,
         showTextGenerator,
         fields: section.fields.filter(
           (f) =>
@@ -863,9 +1150,18 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         s.fields.length > 0 ||
         s.showFullAddress ||
         s.showFullMailingAddress ||
+        s.showValuationComparables ||
         s.showTextGenerator
     );
-  }, [fieldSearch, formState, fullPropertyAddress, fullOwnerMailingAddress, textMessageText]);
+  }, [
+    fieldSearch,
+    formState,
+    fullPropertyAddress,
+    fullOwnerMailingAddress,
+    textMessageText,
+    renovationComps,
+    newConstructionComps,
+  ]);
 
   const handleFieldChange = (key: keyof OffMarketProperty, value: string) => {
     const next = { ...formState, [key]: value };
@@ -942,6 +1238,20 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       }
 
       payload['Text Message Generator'] = textMessageText.trim() === '' ? null : textMessageText;
+      payload['Renovation ARV'] =
+        renovationARV !== null && Number.isFinite(renovationARV) ? Math.round(renovationARV) : null;
+      payload['Renovation ARV Toggle'] = renovationARVToggle;
+      payload['New Construction ARV'] =
+        newConstructionARV !== null && Number.isFinite(newConstructionARV)
+          ? Math.round(newConstructionARV)
+          : null;
+      payload['New Construction ARV Toggle'] = newConstructionARVToggle;
+      payload['Renovation Comparable 1'] = serializeComparableForDb(renovationComps[0]);
+      payload['Renovation Comparable 2'] = serializeComparableForDb(renovationComps[1]);
+      payload['Renovation Comparable 3'] = serializeComparableForDb(renovationComps[2]);
+      payload['New Construction Comparable 1'] = serializeComparableForDb(newConstructionComps[0]);
+      payload['New Construction Comparable 2'] = serializeComparableForDb(newConstructionComps[1]);
+      payload['New Construction Comparable 3'] = serializeComparableForDb(newConstructionComps[2]);
 
       justSavedRef.current = true;
       await onSave(payload as OffMarketProperty);
@@ -1226,12 +1536,347 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           ) : (
             filteredSections.map((section) => (
               <div key={section.id} className="space-y-3">
-                <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-gray-200 dark:border-gray-800">
-                  <span className="text-blue-500">{section.icon}</span>
-                  {section.title}
-                </h3>
+                {section.id === 'valuation-comparables' ? (
+                  <div className="flex flex-wrap items-center gap-4 pb-2 border-b border-gray-200 dark:border-gray-800">
+                    <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                      <span className="text-blue-500">{section.icon}</span>
+                      {section.title}
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArvMode('renovation')}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded transition-colors shadow-sm ${
+                          !newConstructionARVToggle
+                            ? 'bg-blue-600 text-white dark:bg-blue-500'
+                            : 'bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        Use Renovation ARV
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArvMode('newConstruction')}
+                        className={`text-[11px] font-semibold px-2.5 py-1 rounded transition-colors shadow-sm ${
+                          newConstructionARVToggle
+                            ? 'bg-blue-600 text-white dark:bg-blue-500'
+                            : 'bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-300 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        Use New Construction ARV
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2 pb-2 border-b border-gray-200 dark:border-gray-800">
+                    <span className="text-blue-500">{section.icon}</span>
+                    {section.title}
+                  </h3>
+                )}
 
-                {section.id === 'owners' ? (
+                {section.id === 'valuation-comparables' ? (
+                  <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-4">
+                    {compsError && (
+                      <div className="flex items-center gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
+                        <AlertCircle size={14} className="shrink-0" />
+                        <span>{compsError}</span>
+                      </div>
+                    )}
+
+                    {/* Top ARV Summary Inputs */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                          Renovation ARV
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
+                            $
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
+                            value={formatWholeNumberWithCommas(renovationARV)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              setRenovationARV(raw === '' ? null : parseCurrencyInputNumber(raw));
+                              if (saveSuccess) setSaveSuccess(false);
+                            }}
+                            placeholder="0"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                          New Construction ARV
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
+                            $
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
+                            value={formatWholeNumberWithCommas(newConstructionARV)}
+                            onChange={(e) => {
+                              const raw = e.target.value.trim();
+                              setNewConstructionARV(raw === '' ? null : parseCurrencyInputNumber(raw));
+                              if (saveSuccess) setSaveSuccess(false);
+                            }}
+                            placeholder="0"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Renovation Comps */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">
+                          Renovation Comps
+                        </label>
+                      </div>
+                      <div className="overflow-x-auto bg-white/80 dark:bg-gray-900/50 p-3 rounded-lg border border-gray-200 dark:border-gray-800">
+                        <div className="min-w-[660px] space-y-2.5">
+                          <div className="grid grid-cols-12 gap-2 text-[10px] text-gray-500 dark:text-gray-400 uppercase font-bold">
+                            <div className="col-span-1 flex items-center">#</div>
+                            <div className="col-span-3">Address</div>
+                            <div className="col-span-1">Sqft</div>
+                            <div className="col-span-2">Sale Date</div>
+                            <div className="col-span-2">Price</div>
+                            <div className="col-span-1">Softener %</div>
+                            <div className="col-span-2">Softener ARV</div>
+                          </div>
+                          {([0, 1, 2] as const).map((idx) => {
+                            const comp = renovationComps[idx] || {
+                              address: '',
+                              saleDate: '',
+                              salePrice: 0,
+                              sqft: 0,
+                              softenerPercent: 0,
+                            };
+                            const softenerArv = Math.round(getComparableSoftenerArv(comp));
+                            return (
+                              <div key={`reno-comp-${idx}`} className="grid grid-cols-12 gap-2 items-center">
+                                <div className="col-span-1 text-xs text-gray-500 dark:text-gray-400 font-bold">
+                                  Comp {idx + 1}
+                                </div>
+                                <div className="col-span-3">
+                                  <input
+                                    type="text"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Address"
+                                    value={comp.address || ''}
+                                    onChange={(e) => handleUpdateComp('renovation', idx, 'address', e.target.value)}
+                                  />
+                                </div>
+                                <div className="col-span-1">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Sqft"
+                                    value={formatWholeNumberWithCommas(comp.sqft)}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'renovation',
+                                        idx,
+                                        'sqft',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-2">
+                                  <input
+                                    type="text"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Date"
+                                    value={comp.saleDate || ''}
+                                    onChange={(e) => handleUpdateComp('renovation', idx, 'saleDate', e.target.value)}
+                                  />
+                                </div>
+                                <div className="col-span-2 relative">
+                                  <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Price"
+                                    value={formatWholeNumberWithCommas(comp.salePrice)}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'renovation',
+                                        idx,
+                                        'salePrice',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-1 relative">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 pr-4 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="%"
+                                    value={comp.softenerPercent ? String(comp.softenerPercent) : ''}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'renovation',
+                                        idx,
+                                        'softenerPercent',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                  <span className="absolute right-2 top-1.5 text-gray-400 text-xs">%</span>
+                                </div>
+                                <div className="col-span-2 relative">
+                                  <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
+                                  <input
+                                    type="text"
+                                    disabled
+                                    className="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-700 dark:text-gray-300 text-xs"
+                                    placeholder="ARV"
+                                    value={softenerArv > 0 ? formatWholeNumberWithCommas(softenerArv) : ''}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* New Construction Comps */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">
+                          New Construction Comps
+                        </label>
+                      </div>
+                      <div className="overflow-x-auto bg-white/80 dark:bg-gray-900/50 p-3 rounded-lg border border-gray-200 dark:border-gray-800">
+                        <div className="min-w-[660px] space-y-2.5">
+                          <div className="grid grid-cols-12 gap-2 text-[10px] text-gray-500 dark:text-gray-400 uppercase font-bold">
+                            <div className="col-span-1 flex items-center">#</div>
+                            <div className="col-span-3">Address</div>
+                            <div className="col-span-1">Sqft</div>
+                            <div className="col-span-2">Sale Date</div>
+                            <div className="col-span-2">Price</div>
+                            <div className="col-span-1">Softener %</div>
+                            <div className="col-span-2">Softener ARV</div>
+                          </div>
+                          {([0, 1, 2] as const).map((idx) => {
+                            const comp = newConstructionComps[idx] || {
+                              address: '',
+                              saleDate: '',
+                              salePrice: 0,
+                              sqft: 0,
+                              softenerPercent: 0,
+                            };
+                            const softenerArv = Math.round(getComparableSoftenerArv(comp));
+                            return (
+                              <div key={`new-comp-${idx}`} className="grid grid-cols-12 gap-2 items-center">
+                                <div className="col-span-1 text-xs text-gray-500 dark:text-gray-400 font-bold">
+                                  Comp {idx + 1}
+                                </div>
+                                <div className="col-span-3">
+                                  <input
+                                    type="text"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Address"
+                                    value={comp.address || ''}
+                                    onChange={(e) =>
+                                      handleUpdateComp('newConstruction', idx, 'address', e.target.value)
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-1">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Sqft"
+                                    value={formatWholeNumberWithCommas(comp.sqft)}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'newConstruction',
+                                        idx,
+                                        'sqft',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-2">
+                                  <input
+                                    type="text"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Date"
+                                    value={comp.saleDate || ''}
+                                    onChange={(e) =>
+                                      handleUpdateComp('newConstruction', idx, 'saleDate', e.target.value)
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-2 relative">
+                                  <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="Price"
+                                    value={formatWholeNumberWithCommas(comp.salePrice)}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'newConstruction',
+                                        idx,
+                                        'salePrice',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <div className="col-span-1 relative">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 pr-4 text-gray-900 dark:text-white text-xs outline-none focus:border-blue-500"
+                                    placeholder="%"
+                                    value={comp.softenerPercent ? String(comp.softenerPercent) : ''}
+                                    onChange={(e) =>
+                                      handleUpdateComp(
+                                        'newConstruction',
+                                        idx,
+                                        'softenerPercent',
+                                        parseCurrencyInputNumber(e.target.value)
+                                      )
+                                    }
+                                  />
+                                  <span className="absolute right-2 top-1.5 text-gray-400 text-xs">%</span>
+                                </div>
+                                <div className="col-span-2 relative">
+                                  <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
+                                  <input
+                                    type="text"
+                                    disabled
+                                    className="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-700 dark:text-gray-300 text-xs"
+                                    placeholder="ARV"
+                                    value={softenerArv > 0 ? formatWholeNumberWithCommas(softenerArv) : ''}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : section.id === 'owners' ? (
                   <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 divide-y divide-gray-200 dark:divide-gray-700/60">
                     {[1, 2, 3, 4].map((ownerNum) => {
                       const prefix = `Owner ${ownerNum} `;
@@ -1296,80 +1941,100 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                   </div>
                 ) : section.id === 'text-message-generator' ? (
                   <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-4">
-                    {/* Action Buttons: Edit Text Message Templates, Text Message Sent & Called */}
-                    <div className="flex flex-wrap items-stretch gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setIsTemplateModalOpen(true)}
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
-                      >
-                        <Edit3 size={13} className="text-blue-500 shrink-0" />
-                        <span>Edit Text Message Templates</span>
-                      </button>
+                    {/* Action Buttons: Edit Text Message Templates, Text Message 1-3 Sent & Called - Try 1-3 */}
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-stretch gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsTemplateModalOpen(true)}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
+                        >
+                          <Edit3 size={13} className="text-blue-500 shrink-0" />
+                          <span>Edit Text Message Templates</span>
+                        </button>
+                      </div>
 
-                      <button
-                        type="button"
-                        disabled={isMarkingTextSent || isMarkingCalled || isSaving || isDeleting}
-                        onClick={handleMarkTextMessageSent}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
-                          isTextMessageSent
-                            ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                            : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
-                        }`}
-                      >
-                        {isMarkingTextSent ? (
-                          <Loader2 size={13} className="animate-spin shrink-0" />
-                        ) : (
-                          <CheckCircle2
-                            size={13}
-                            className={`shrink-0 ${
-                              isTextMessageSent
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-gray-400'
-                            }`}
-                          />
-                        )}
-                        <div className="flex flex-col leading-tight">
-                          <span>Text Message Sent</span>
-                          {isTextMessageSent && tmsDateTime && (
-                            <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
-                              {formatActionTimestamp(tmsDateTime)}
-                            </span>
-                          )}
-                        </div>
-                      </button>
+                      <div className="inline-grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {([1, 2, 3] as const).map((tryNum) => {
+                          const isSent = textSentStates[tryNum - 1];
+                          const btnTmsDateTime = tmsDateTimes[tryNum - 1];
+                          const isBusy = markingTextTry === tryNum;
+                          return (
+                            <button
+                              key={`text-msg-sent-${tryNum}`}
+                              type="button"
+                              disabled={markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
+                              onClick={() => handleMarkTextMessageSent(tryNum)}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
+                                isSent
+                                  ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
+                                  : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+                              }`}
+                            >
+                              {isBusy ? (
+                                <Loader2 size={13} className="animate-spin shrink-0" />
+                              ) : (
+                                <CheckCircle2
+                                  size={13}
+                                  className={`shrink-0 ${
+                                    isSent
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-gray-400'
+                                  }`}
+                                />
+                              )}
+                              <div className="flex flex-col leading-tight">
+                                <span>{`Text Message ${tryNum} Sent`}</span>
+                                {isSent && btnTmsDateTime && (
+                                  <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
+                                    {formatActionTimestamp(btnTmsDateTime)}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
 
-                      <button
-                        type="button"
-                        disabled={isMarkingCalled || isMarkingTextSent || isSaving || isDeleting}
-                        onClick={handleMarkCalled}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
-                          isOwnerCalled
-                            ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                            : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
-                        }`}
-                      >
-                        {isMarkingCalled ? (
-                          <Loader2 size={13} className="animate-spin shrink-0" />
-                        ) : (
-                          <CheckCircle2
-                            size={13}
-                            className={`shrink-0 ${
-                              isOwnerCalled
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-gray-400'
-                            }`}
-                          />
-                        )}
-                        <div className="flex flex-col leading-tight">
-                          <span>Called</span>
-                          {isOwnerCalled && calledDateTime && (
-                            <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
-                              {formatActionTimestamp(calledDateTime)}
-                            </span>
-                          )}
-                        </div>
-                      </button>
+                        {([1, 2, 3] as const).map((tryNum) => {
+                          const isCalled = calledStates[tryNum - 1];
+                          const btnCalledDateTime = calledDateTimes[tryNum - 1];
+                          const isBusy = markingCalledTry === tryNum;
+                          return (
+                            <button
+                              key={`called-try-${tryNum}`}
+                              type="button"
+                              disabled={markingCalledTry !== null || markingTextTry !== null || isSaving || isDeleting}
+                              onClick={() => handleMarkCalled(tryNum)}
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
+                                isCalled
+                                  ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
+                                  : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
+                              }`}
+                            >
+                              {isBusy ? (
+                                <Loader2 size={13} className="animate-spin shrink-0" />
+                              ) : (
+                                <CheckCircle2
+                                  size={13}
+                                  className={`shrink-0 ${
+                                    isCalled
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : 'text-gray-400'
+                                  }`}
+                                />
+                              )}
+                              <div className="flex flex-col leading-tight">
+                                <span>{`Called - Try ${tryNum}`}</span>
+                                {isCalled && btnCalledDateTime && (
+                                  <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
+                                    {formatActionTimestamp(btnCalledDateTime)}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     {textGeneratorError && (

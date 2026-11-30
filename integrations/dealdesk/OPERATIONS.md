@@ -197,3 +197,27 @@ strictly excluding any foreign organization's rows.
   `PluginOAuthGrants.operational_writes` default to `true` and enable
   `operational_writes = true` for existing active `org_azre_00001` Hosted MCP (`/api/mcp`)
   OAuth grants.
+
+## Off-Market Text & Call Tries (012)
+
+- `OffMarketProperties` fields and search/create/update filters across the UI,
+  `/api/mcp`, `/api/ai/plugin`, `/api/ai/operate`, Local MCP, and `get_dashboard`
+  now use `"Text Message 1 Sent"`, `"Text Message 2 Sent"`, `"Text Message 3 Sent"`,
+  `"TMS 1 Date and Time"`, `"TMS 2 Date and Time"`, `"TMS 3 Date and Time"`,
+  `"Called Owner Try 1"`, `"Called Owner Try 2"`, `"Called Owner Try 3"`,
+  `"Called Try 1 Date and Time"`, `"Called Try 2 Date and Time"`, and
+  `"Called Try 3 Date and Time"`.
+- Apply `backend/012-offmarket-text-call-tries.sql` in Supabase so the Hosted MCP
+  `dealdesk_operational_mutation` RPC defaults match the renamed/added columns.
+
+## Off-Market Valuation & Comparables (013)
+
+- `OffMarketProperties` fields across the UI modal, `/api/mcp`, `/api/ai/plugin`,
+  `/api/ai/operate`, and Local MCP now expose `"Renovation ARV"`,
+  `"Renovation ARV Toggle"`, `"New Construction ARV"`,
+  `"New Construction ARV Toggle"`, `"Renovation Comparable 1"`,
+  `"Renovation Comparable 2"`, `"Renovation Comparable 3"`,
+  `"New Construction Comparable 1"`, `"New Construction Comparable 2"`, and
+  `"New Construction Comparable 3"`, with search filters for the two ARV toggle booleans.
+- `backend/013-offmarket-valuation-comparables.sql` ensures these columns exist and reloads
+  the PostgREST schema cache (`NOTIFY pgrst, 'reload schema'`).

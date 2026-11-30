@@ -447,7 +447,7 @@ export async function executeOperation(db, input, config) {
     } else if (table === 'Wholesalers') {
       defaults = { status: 'New', subscriptionStatus: 'Subscribed', notes: [], properties: [], closedDealIds: [] };
     } else if (table === 'OffMarketProperties') {
-      defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Not Interested': false, Trash: false, 'Text Message Sent': false, 'Owner Called': false };
+      defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
     } else if (table === 'PluginTasks') {
       defaults = { status: 'Open' };
     }

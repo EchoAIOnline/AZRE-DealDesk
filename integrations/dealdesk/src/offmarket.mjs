@@ -16,8 +16,20 @@ export const offMarketFilterShape = {
   "I'm Not Interested": z.boolean().optional(),
   'Owner Not Interested': z.boolean().optional(),
   Trash: z.boolean().optional(),
-  'Text Message Sent': z.boolean().optional(),
-  'Owner Called': z.boolean().optional(),
+  'Text Message 1 Sent': z.boolean().optional(),
+  'Text Message 2 Sent': z.boolean().optional(),
+  'Text Message 3 Sent': z.boolean().optional(),
+  'TMS 1 Date and Time': z.string().max(100).optional(),
+  'TMS 2 Date and Time': z.string().max(100).optional(),
+  'TMS 3 Date and Time': z.string().max(100).optional(),
+  'Called Owner Try 1': z.boolean().optional(),
+  'Called Owner Try 2': z.boolean().optional(),
+  'Called Owner Try 3': z.boolean().optional(),
+  'Called Try 1 Date and Time': z.string().max(100).optional(),
+  'Called Try 2 Date and Time': z.string().max(100).optional(),
+  'Called Try 3 Date and Time': z.string().max(100).optional(),
+  'Renovation ARV Toggle': z.boolean().optional(),
+  'New Construction ARV Toggle': z.boolean().optional(),
 };
 
 export const offMarketTools = [

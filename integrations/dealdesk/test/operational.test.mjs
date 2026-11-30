@@ -132,7 +132,7 @@ test('audit is atomic, attributed and retains before/after values; ordinary role
 });
 test('hosted transport exposes all 63 user-capability tools across all tables, dashboard, activity feed, and user creation',async()=>{
  await pg.query('INSERT INTO "OffMarketProperties"(id,"Address","City","State","Zip","Interested","Trash",organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8),($9,$10,$11,$12,$13,$14,$15,$16)',[501,'501 Scouter Way','Decatur','GA','30030',true,false,ORGANIZATION,505,'505 UI Legacy Dr','Atlanta','GA','30306',true,false,null]);
- await pg.query('UPDATE "OffMarketProperties" SET "Text Message Sent"=true,"TMS Date and Time"=$1 WHERE id=505',[new Date().toISOString()]);
+ await pg.query('UPDATE "OffMarketProperties" SET "Text Message 2 Sent"=true,"TMS 2 Date and Time"=$1 WHERE id=505',[new Date().toISOString()]);
  const server=createHostedServer(db,{
    identity,
    writes:true,
@@ -179,11 +179,29 @@ test('hosted transport exposes all 63 user-capability tools across all tables, d
  const deletedWs=(await client.callTool({name:'delete_wholesaler',arguments:{wholesaler_id:movedWholesaler.record.id}})).structuredContent;
  assert.equal(deletedWs.deleted,true);
 
- // Off-Market Scouter CRUD + templates
+ // Off-Market Scouter CRUD + templates + text/call tries + Valuation & Comparables
  const omCreated=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'502 Scouter Ln',City:'Atlanta',State:'GA'}}})).structuredContent.record;
- const omUpdated=(await client.callTool({name:'update_off_market_property',arguments:{property_id:omCreated.id,expected_revision:omCreated._revision,fields:{Interested:true,'My Estimated Offer':250000}}})).structuredContent.record;
+ const ts1='2026-11-29T17:10:00.000Z', ts3='2026-11-29T17:15:00.000Z', callTs2='2026-11-29T17:20:00.000Z';
+ const renoComp1={sqft:2800,address:'101 Reno St, Atlanta, GA 30306',saleDate:'03/15/2026',salePrice:925000,softenerPercent:5};
+ const newComp1={sqft:4652,address:'3886 Rains Ct NE, Brookhaven, GA 30319',saleDate:'03/20/2026',salePrice:2265000};
+ const omUpdated=(await client.callTool({name:'update_off_market_property',arguments:{property_id:omCreated.id,expected_revision:omCreated._revision,fields:{Interested:true,'My Estimated Offer':250000,'Text Message 1 Sent':true,'TMS 1 Date and Time':ts1,'Text Message 3 Sent':true,'TMS 3 Date and Time':ts3,'Called Owner Try 2':true,'Called Try 2 Date and Time':callTs2,'Renovation ARV':878750,'Renovation ARV Toggle':false,'New Construction ARV':2265000,'New Construction ARV Toggle':true,'Renovation Comparable 1':renoComp1,'New Construction Comparable 1':newComp1}}})).structuredContent.record;
  assert.equal(omUpdated.Interested,true);
  assert.equal(omUpdated['My Estimated Offer'],250000);
+ assert.equal(omUpdated['Text Message 1 Sent'],true);
+ assert.equal(omUpdated['TMS 1 Date and Time'],ts1);
+ assert.equal(omUpdated['Text Message 3 Sent'],true);
+ assert.equal(omUpdated['TMS 3 Date and Time'],ts3);
+ assert.equal(omUpdated['Called Owner Try 2'],true);
+ assert.equal(omUpdated['Called Try 2 Date and Time'],callTs2);
+ assert.equal(omUpdated['Renovation ARV'],878750);
+ assert.equal(omUpdated['Renovation ARV Toggle'],false);
+ assert.equal(omUpdated['New Construction ARV'],2265000);
+ assert.equal(omUpdated['New Construction ARV Toggle'],true);
+ assert.deepEqual(omUpdated['Renovation Comparable 1'],renoComp1);
+ assert.deepEqual(omUpdated['New Construction Comparable 1'],newComp1);
+ const omFiltered=(await client.callTool({name:'search_off_market_properties',arguments:{filters:{'Text Message 1 Sent':true,'Called Owner Try 2':true,'New Construction ARV Toggle':true}}})).structuredContent.records;
+ assert.equal(omFiltered.length,1);
+ assert.equal(omFiltered[0].id,omCreated.id);
  await client.callTool({name:'update_off_market_templates',arguments:{fields:{'Text Message Template 1':'Hi owner at [Address]'}}});
  const tplRead=(await client.callTool({name:'get_off_market_templates',arguments:{}})).structuredContent.templates;
  assert.equal(tplRead['Text Message Template 1'],'Hi owner at [Address]');
@@ -253,6 +271,15 @@ test('hosted transport exposes all 63 user-capability tools across all tables, d
  const futureUser=randomUUID();
  await pg.query('INSERT INTO "PluginOAuthGrants" (client_id,user_id,organization_id,resource,enabled) VALUES ($1,$2,$3,$4,true)',[randomUUID(),futureUser,ORGANIZATION,RESOURCE]);
  assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[futureUser])).rows[0].operational_writes,true);
+ await pg.exec(await readFile(new URL('../backend/012-offmarket-text-call-tries.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../backend/013-offmarket-valuation-comparables.sql',import.meta.url),'utf8'));
+ const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Text Message 2 Sent':true,'Called Owner Try 3':true,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
+ assert.equal(omPost012['Text Message 2 Sent'],true);
+ assert.equal(omPost012['Called Owner Try 3'],true);
+ assert.equal(omPost012['Renovation ARV'],750000);
+ assert.equal(omPost012['Renovation ARV Toggle'],true);
+ assert.equal(omPost012['Renovation Comparable 2'].salePrice,750000);
+ await client.callTool({name:'delete_off_market_property',arguments:{property_id:omPost012.id}});
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);
  const before=(await pg.query('SELECT count(*)::int n FROM "PluginMutationAudit"')).rows[0].n;

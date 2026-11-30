@@ -396,11 +396,43 @@ export async function executeGetDashboard(db, input, org) {
   let totalOwnerTextsSent = 0;
   let ownerConversationsCount = 0;
 
+  const latestActiveTimestamp = pairs => {
+    let latestStr = null;
+    let latestMs = -Infinity;
+    for (const [flag, ts] of pairs) {
+      if (flag === true && ts) {
+        const ms = new Date(ts).getTime();
+        if (!Number.isNaN(ms) && ms > latestMs) {
+          latestMs = ms;
+          latestStr = ts;
+        }
+      }
+    }
+    return latestStr;
+  };
+  const ownerTextTimestamp = p =>
+    latestActiveTimestamp([
+      [p['Text Message 1 Sent'], p['TMS 1 Date and Time']],
+      [p['Text Message 2 Sent'], p['TMS 2 Date and Time']],
+      [p['Text Message 3 Sent'], p['TMS 3 Date and Time']],
+    ]);
+  const ownerCalledTimestamp = p =>
+    latestActiveTimestamp([
+      [p['Called Owner Try 1'], p['Called Try 1 Date and Time']],
+      [p['Called Owner Try 2'], p['Called Try 2 Date and Time']],
+      [p['Called Owner Try 3'], p['Called Try 3 Date and Time']],
+    ]);
+
+  const hasAnyTextSent = p =>
+    p['Text Message 1 Sent'] === true || p['Text Message 2 Sent'] === true || p['Text Message 3 Sent'] === true;
+
   for (const p of offMarketProps) {
-    if (p['Text Message Sent'] === true && p['TMS Date and Time'] && new Date(p['TMS Date and Time']) >= ownerTextsStart) {
+    const textDate = ownerTextTimestamp(p);
+    if (textDate && new Date(textDate) >= ownerTextsStart) {
       totalOwnerTextsSent += 1;
     }
-    if (p['Owner Called'] === true && p['Called Date and Time'] && new Date(p['Called Date and Time']) >= ownerTextsStart) {
+    const callDate = ownerCalledTimestamp(p);
+    if (callDate && new Date(callDate) >= ownerTextsStart) {
       ownerConversationsCount += 1;
     }
   }
@@ -412,11 +444,11 @@ export async function executeGetDashboard(db, input, org) {
     const matchedProp = entityId ? propMap.get(entityId) : undefined;
     if (entityId) {
       if (seenPropertyIds.has(entityId)) continue;
-      if (matchedProp && matchedProp['Text Message Sent'] !== true) continue;
+      if (matchedProp && !hasAnyTextSent(matchedProp)) continue;
       seenPropertyIds.add(entityId);
     }
     const meta = parseJson(log.metadata, {});
-    const dateStr = matchedProp?.['TMS Date and Time'] || meta?.tmsDateTime || log.created_at;
+    const dateStr = (matchedProp ? ownerTextTimestamp(matchedProp) : null) || meta?.tmsDateTime || log.created_at;
     if (!dateStr) continue;
     if (new Date(dateStr) >= ownerTextsStart) {
       const sentBy = log.user_name || 'Unknown User';

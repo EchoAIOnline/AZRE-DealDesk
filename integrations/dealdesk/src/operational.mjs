@@ -110,7 +110,7 @@ const crmReadFilter = table =>
   Object.fromEntries(
     (searchFields[table] || []).map(k => [
       k,
-      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message Sent', 'Owner Called'].includes(k)
+      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Renovation ARV Toggle', 'New Construction ARV Toggle'].includes(k)
         ? z.boolean().optional()
         : z.string().max(1000).optional(),
     ]),

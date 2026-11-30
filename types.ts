@@ -517,10 +517,28 @@ export interface OffMarketProperty {
   'My Estimated Offer'?: number | string | null;
   'Notes'?: string | string[] | null;
   'Text Message Generator'?: string | { message?: string; selectedOwner?: number; selectedTemplate?: number } | null;
-  'Text Message Sent'?: boolean | null;
-  'TMS Date and Time'?: string | null;
-  'Owner Called'?: boolean | null;
-  'Called Date and Time'?: string | null;
+  'Text Message 1 Sent'?: boolean | null;
+  'Text Message 2 Sent'?: boolean | null;
+  'Text Message 3 Sent'?: boolean | null;
+  'TMS 1 Date and Time'?: string | null;
+  'TMS 2 Date and Time'?: string | null;
+  'TMS 3 Date and Time'?: string | null;
+  'Called Owner Try 1'?: boolean | null;
+  'Called Owner Try 2'?: boolean | null;
+  'Called Owner Try 3'?: boolean | null;
+  'Called Try 1 Date and Time'?: string | null;
+  'Called Try 2 Date and Time'?: string | null;
+  'Called Try 3 Date and Time'?: string | null;
   'Text Message Templates'?: Record<string, any> | string[] | null;
+  'Renovation ARV'?: number | null;
+  'Renovation ARV Toggle'?: boolean | null;
+  'New Construction ARV'?: number | null;
+  'New Construction ARV Toggle'?: boolean | null;
+  'Renovation Comparable 1'?: Comparable | null;
+  'Renovation Comparable 2'?: Comparable | null;
+  'Renovation Comparable 3'?: Comparable | null;
+  'New Construction Comparable 1'?: Comparable | null;
+  'New Construction Comparable 2'?: Comparable | null;
+  'New Construction Comparable 3'?: Comparable | null;
 }
 

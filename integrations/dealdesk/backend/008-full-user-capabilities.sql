@@ -764,7 +764,7 @@ BEGIN
   ELSIF p_tool='create_wholesaler' THEN
     patch := jsonb_build_object('status','New','subscriptionStatus','Subscribed','notes','[]'::jsonb,'properties','[]'::jsonb,'closedDealIds','[]'::jsonb)||patch;
   ELSIF p_tool='create_off_market_property' THEN
-    patch := jsonb_build_object('Notes','[]'::jsonb,'Off Market List','[]'::jsonb,'Interested',false,'I''m Not Interested',false,'Owner Not Interested',false,'Trash',false,'Text Message Sent',false,'Owner Called',false)||patch;
+    patch := jsonb_build_object('Notes','[]'::jsonb,'Off Market List','[]'::jsonb,'Interested',false,'I''m Not Interested',false,'Owner Not Interested',false,'Trash',false,'Text Message 1 Sent',false,'Text Message 2 Sent',false,'Text Message 3 Sent',false,'Called Owner Try 1',false,'Called Owner Try 2',false,'Called Owner Try 3',false)||patch;
   END IF;
 
   -- Queue placement and pipeline routing for Deals

@@ -30,7 +30,10 @@ function define(name, description, schema, write, run, destructive = false) {
 
 const booleanFilterKeys = new Set([
   'doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default',
-  'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message Sent', 'Owner Called',
+  'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash',
+  'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent',
+  'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3',
+  'Renovation ARV Toggle', 'New Construction ARV Toggle',
 ]);
 
 for (const [singular, plural, table] of [
