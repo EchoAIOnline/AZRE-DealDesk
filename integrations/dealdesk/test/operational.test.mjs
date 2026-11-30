@@ -273,7 +273,6 @@ test('hosted transport exposes all 64 user-capability tools across all tables, d
  assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[futureUser])).rows[0].operational_writes,true);
  await pg.exec(await readFile(new URL('../backend/012-offmarket-text-call-tries.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../backend/013-offmarket-valuation-comparables.sql',import.meta.url),'utf8'));
- await pg.exec(await readFile(new URL('../backend/014-offmarket-notes.sql',import.meta.url),'utf8'));
  const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Text Message 2 Sent':true,'Called Owner Try 3':true,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
  assert.equal(omPost012['Text Message 2 Sent'],true);
  assert.equal(omPost012['Called Owner Try 3'],true);
@@ -281,20 +280,31 @@ test('hosted transport exposes all 64 user-capability tools across all tables, d
  assert.equal(omPost012['Renovation ARV Toggle'],true);
  assert.equal(omPost012['Renovation Comparable 2'].salePrice,750000);
 
- // Append-only OffMarketProperties Notes via add_off_market_note & create_note (preserving plain-text UI notes and arrays)
+ // Pre-014 fallback: append-only OffMarketProperties Notes even when Supabase RPC hasn't run 014 yet
  await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Legacy UI plain-text seller note'),omPost012.id]);
+ const pre014Req=randomUUID();
+ const pre014Note=(await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Pre-014 fallback note',category:'Outreach',request_id:pre014Req}})).structuredContent;
+ assert.equal(pre014Note.record.Notes.length,2);
+ assert.equal(pre014Note.record.Notes[0],'Legacy UI plain-text seller note');
+ assert.match(pre014Note.record.Notes[1],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Pre-014 fallback note/);
+ assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Pre-014 fallback note',category:'Outreach',request_id:pre014Req}})).structuredContent.replayed,true);
+ await pg.query('INSERT INTO "OffMarketProperties"(id,"Address",organization_id) VALUES($1,$2,$3)',[509,'509 Foreign Org Ln','other']);
+ assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
+
+ // Apply 014 migration and verify native SQL RPC path as well
+ await pg.exec(await readFile(new URL('../backend/014-offmarket-notes.sql',import.meta.url),'utf8'));
  const omNoteReq=randomUUID();
  const omNote1=(await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent;
- assert.equal(omNote1.record.Notes.length,2);
+ assert.equal(omNote1.record.Notes.length,3);
  assert.equal(omNote1.record.Notes[0],'Legacy UI plain-text seller note');
- assert.match(omNote1.record.Notes[1],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Spoke with owner; open to \$285k cash/);
+ assert.equal(omNote1.record.Notes[1],pre014Note.note);
+ assert.match(omNote1.record.Notes[2],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Spoke with owner; open to \$285k cash/);
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent.replayed,true);
  const omNote2=(await client.callTool({name:'create_note',arguments:{record_type:'OffMarketProperties',record_id:omPost012.id,text:'Follow-up call scheduled Friday'}})).structuredContent;
- assert.equal(omNote2.record.Notes.length,3);
+ assert.equal(omNote2.record.Notes.length,4);
  assert.equal(omNote2.record.Notes[0],'Legacy UI plain-text seller note');
- assert.equal(omNote2.record.Notes[1],omNote1.note);
- assert.match(omNote2.record.Notes[2],/Follow-up call scheduled Friday/);
- await pg.query('INSERT INTO "OffMarketProperties"(id,"Address",organization_id) VALUES($1,$2,$3)',[509,'509 Foreign Org Ln','other']);
+ assert.equal(omNote2.record.Notes[2],omNote1.note);
+ assert.match(omNote2.record.Notes[3],/Follow-up call scheduled Friday/);
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
 
  await client.callTool({name:'delete_off_market_property',arguments:{property_id:omPost012.id}});

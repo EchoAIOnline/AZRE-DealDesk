@@ -257,11 +257,14 @@ export const normalizeToIsoDate = (val: any): string | null => {
   return null;
 };
 
+type FieldKey = keyof OffMarketProperty | 'Ownership Length (Years)';
+
 interface FieldDef {
-  key: keyof OffMarketProperty;
+  key: FieldKey;
   label: string;
   type: FieldType;
   colSpan?: 2 | 3;
+  uiOnly?: boolean;
 }
 
 interface SectionDef {
@@ -386,7 +389,6 @@ const SECTIONS: SectionDef[] = [
       { key: 'Owner Mailing City', label: 'Owner Mailing City', type: 'text' },
       { key: 'Owner Mailing State', label: 'Owner Mailing State', type: 'text' },
       { key: 'Owner Mailing Zip', label: 'Owner Mailing Zip', type: 'numeric' },
-      { key: 'Ownership Length (Months)', label: 'Ownership Length (Months)', type: 'numeric' },
       { key: 'Owner Occupied', label: 'Owner Occupied', type: 'numeric' },
       { key: 'Vacant?', label: 'Vacant?', type: 'numeric' },
     ],
@@ -421,6 +423,8 @@ const SECTIONS: SectionDef[] = [
       { key: 'Last Sale Date', label: 'Last Sale Date', type: 'date' },
       { key: 'Last Sale Amount', label: 'Last Sale Amount', type: 'currency' },
       { key: 'Open Mortgage Balance', label: 'Open Mortgage Balance', type: 'currency' },
+      { key: 'Ownership Length (Months)', label: 'Ownership Length (Months)', type: 'numeric' },
+      { key: 'Ownership Length (Years)', label: 'Ownership Length (Years)', type: 'numeric', uiOnly: true },
       { key: 'Recorded Mortgage Interest Rate', label: 'Recorded Mortgage Interest Rate', type: 'text' },
       { key: 'Mortgage Document Date', label: 'Mortgage Document Date', type: 'date' },
       { key: 'Mortgage Loan Type', label: 'Mortgage Loan Type', type: 'text' },
@@ -638,6 +642,20 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           initial[f.key] = '';
           return;
         }
+        if (f.key === 'Ownership Length (Years)') {
+          const monthsRaw = property['Ownership Length (Months)'];
+          if (monthsRaw === null || monthsRaw === undefined || monthsRaw === '') {
+            initial[f.key] = '';
+          } else {
+            const cleanedMonths = String(monthsRaw).replace(/[$,%\s,]/g, '');
+            const parsedMonths = Number(cleanedMonths);
+            initial[f.key] =
+              Number.isFinite(parsedMonths) && parsedMonths >= 0
+                ? String(Number((parsedMonths / 12).toFixed(2)))
+                : '';
+          }
+          return;
+        }
         const val = property[f.key];
         if (val === null || val === undefined || val === '') {
           initial[f.key] = '';
@@ -653,6 +671,8 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           } else {
             initial[f.key] = JSON.stringify(val);
           }
+        } else if (f.key === 'Lot (Square Feet)') {
+          initial[f.key] = formatDollarInput(val);
         } else {
           initial[f.key] = String(val);
         }
@@ -1163,8 +1183,53 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     newConstructionComps,
   ]);
 
-  const handleFieldChange = (key: keyof OffMarketProperty, value: string) => {
-    const next = { ...formState, [key]: value };
+  const handleFieldChange = (key: FieldKey, value: string) => {
+    const SQFT_PER_ACRE = 43560;
+    const MONTHS_PER_YEAR = 12;
+    const next: Record<string, string> = { ...formState, [key]: value };
+    if (key === 'Lot (Acres)') {
+      const cleaned = value.replace(/[,\s]/g, '');
+      if (cleaned === '') {
+        next['Lot (Square Feet)'] = '';
+      } else if (cleaned !== '.' && cleaned !== '-') {
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          next['Lot (Square Feet)'] = formatDollarInput(Number((parsed * SQFT_PER_ACRE).toFixed(2)));
+        }
+      }
+    } else if (key === 'Lot (Square Feet)') {
+      const formatted = formatDollarInput(value);
+      next['Lot (Square Feet)'] = formatted;
+      const cleaned = formatted.replace(/[,\s]/g, '');
+      if (cleaned === '') {
+        next['Lot (Acres)'] = '';
+      } else if (cleaned !== '.' && cleaned !== '-') {
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          next['Lot (Acres)'] = String(Number((parsed / SQFT_PER_ACRE).toFixed(4)));
+        }
+      }
+    } else if (key === 'Ownership Length (Months)') {
+      const cleaned = value.replace(/[,\s]/g, '');
+      if (cleaned === '') {
+        next['Ownership Length (Years)'] = '';
+      } else if (cleaned !== '.' && cleaned !== '-') {
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          next['Ownership Length (Years)'] = String(Number((parsed / MONTHS_PER_YEAR).toFixed(2)));
+        }
+      }
+    } else if (key === 'Ownership Length (Years)') {
+      const cleaned = value.replace(/[,\s]/g, '');
+      if (cleaned === '') {
+        next['Ownership Length (Months)'] = '';
+      } else if (cleaned !== '.' && cleaned !== '-') {
+        const parsed = Number(cleaned);
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          next['Ownership Length (Months)'] = String(Number((parsed * MONTHS_PER_YEAR).toFixed(2)));
+        }
+      }
+    }
     setFormState(next);
     if (
       key === 'My Estimated Offer' ||
@@ -1199,7 +1264,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
 
       for (const section of SECTIONS) {
         for (const field of section.fields) {
-          if (field.key === 'id') continue;
+          if (field.key === 'id' || field.key === 'Ownership Length (Years)' || field.uiOnly) continue;
           const raw = (formState[field.key] ?? '').trim();
 
           if (field.key === 'created_at') {

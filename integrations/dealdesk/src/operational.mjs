@@ -13,6 +13,7 @@ import {
   createSchema,
   patchSchema,
   project,
+  scopeOrgQuery,
   DomainError,
   fail,
 } from './domain.mjs';
@@ -511,6 +512,135 @@ function inferTable(name, args) {
   return 'Deals';
 }
 
+const HOSTED_ORG = 'org_azre_00001';
+const HOSTED_RESOURCE = 'https://dealdesk.asharizakargroup.com/api/mcp';
+
+function canonicalJson(val) {
+  if (val === null || typeof val !== 'object') return JSON.stringify(val);
+  if (Array.isArray(val)) return '[' + val.map(canonicalJson).join(',') + ']';
+  return '{' + Object.keys(val).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(val[k])).join(',') + '}';
+}
+
+function parseOffMarketNotes(raw) {
+  if (raw === null || raw === undefined || raw === '') return [];
+  if (Array.isArray(raw)) return [...raw];
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) return parsed;
+      if (typeof parsed === 'string') return parsed.trim() ? [parsed] : [];
+      fail('INVALID_RECORD', 'Existing notes are not an array.');
+    } catch (err) {
+      if (err instanceof DomainError) throw err;
+      return [raw];
+    }
+  }
+  fail('INVALID_RECORD', 'Existing notes are not an array.');
+}
+
+async function appendOffMarketNoteFallback(db, { id: targetId, note, category, request_id, source, identity }) {
+  if (!identity?.session_id || !identity?.sub || !identity?.client_id) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+  const { data: grantRows, error: grantError } = await db
+    .from('PluginOAuthGrants')
+    .select('client_id,operational_writes,enabled')
+    .eq('user_id', identity.sub)
+    .eq('client_id', identity.client_id)
+    .eq('organization_id', HOSTED_ORG)
+    .eq('resource', HOSTED_RESOURCE)
+    .eq('enabled', true)
+    .eq('operational_writes', true);
+  if (grantError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!grantRows || grantRows.length === 0) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+
+  const requestBody = {
+    tool: source,
+    patch: {},
+    note,
+    category: category ?? null,
+    target: String(targetId),
+  };
+
+  if (request_id) {
+    const { data: replayRows, error: replayError } = await db
+      .from('PluginMutationAudit')
+      .select('request_body,result')
+      .eq('user_id', identity.sub)
+      .eq('client_id', identity.client_id)
+      .eq('request_id', request_id);
+    if (replayError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+    if (replayRows && replayRows.length > 0) {
+      const existing = replayRows[0];
+      if (canonicalJson(existing.request_body) === canonicalJson(requestBody)) {
+        return { ...(existing.result || {}), replayed: true };
+      }
+      fail('REQUEST_ID_REUSED', 'This request_id was used for a different operation.');
+    }
+  }
+
+  const numericTarget = Number(targetId);
+  if (!Number.isInteger(numericTarget) || numericTarget <= 0) {
+    fail('INVALID_REQUEST', 'A positive numeric OffMarketProperties id is required.');
+  }
+
+  const { data: rows, error: readError } = await scopeOrgQuery(
+    db.from('OffMarketProperties').select('*'),
+    'OffMarketProperties',
+    HOSTED_ORG,
+  ).eq('id', numericTarget);
+  if (readError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!rows || rows.length !== 1) fail('NOT_FOUND', 'Record not found.');
+  const row = rows[0];
+  if (row.pluginArchivedAt) fail('ARCHIVED', 'Restore this record before editing it.');
+
+  const existingNotes = parseOffMarketNotes(row.Notes);
+  const formattedNote = `${new Date().toISOString()} | ChatGPT / DealDesk Hosted | ${category ? `[${category}] ` : ''}${note}`;
+  const nextNotes = [...existingNotes, formattedNote];
+  const updatePatch = {
+    Notes: nextNotes,
+    ...(row.organization_id == null ? { organization_id: HOSTED_ORG } : {}),
+  };
+
+  let updateQ = scopeOrgQuery(
+    db.from('OffMarketProperties').update(updatePatch).eq('id', row.id),
+    'OffMarketProperties',
+    HOSTED_ORG,
+  );
+  if (row.pluginRevision !== null && row.pluginRevision !== undefined) {
+    updateQ = updateQ.eq('pluginRevision', row.pluginRevision);
+  }
+  const { data: updatedRows, error: updateError } = await updateQ.select('*');
+  if (updateError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!updatedRows || updatedRows.length !== 1) {
+    fail('CONFLICT', 'Record changed. Reread its current _revision and reconcile before retrying.');
+  }
+
+  const updatedRow = updatedRows[0];
+  const resultPayload = { record: updatedRow, note: formattedNote };
+  const { data: auditData, error: auditError } = await db.rpc('dealdesk_log_service_audit', {
+    p_tool: source,
+    p_entity_type: 'OffMarketProperties',
+    p_entity_id: String(updatedRow.id),
+    p_request_body: requestBody,
+    p_result: resultPayload,
+    p_user: identity.sub,
+    p_client: identity.client_id,
+    p_session: identity.session_id,
+    p_request: request_id ?? null,
+  });
+  if (!auditError && auditData?.error) {
+    const e = new DomainError(auditData.error.code, auditData.error.message);
+    if (auditData.error.details) e.details = auditData.error.details;
+    throw e;
+  }
+  return resultPayload;
+}
+
 export async function mutate(db, name, input, identity, source = name) {
   const tool = operationalTools.find(t => t.name === name);
   if (!tool) fail('TOOL_UNAVAILABLE', 'This mutation is unavailable.');
@@ -604,15 +734,27 @@ export async function mutate(db, name, input, identity, source = name) {
         });
 
   if (error) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
-  if (data.error) {
-    const e = new DomainError(data.error.code, data.error.message);
-    e.details = data.error.details;
-    throw e;
+  let mutationResult = data;
+  if (mutationResult?.error) {
+    if (rpcTool === 'add_off_market_note' && mutationResult.error.code === 'TOOL_UNAVAILABLE') {
+      mutationResult = await appendOffMarketNoteFallback(db, {
+        id: rpcId,
+        note: rpcNote,
+        category: args.category ?? null,
+        request_id: args.request_id ?? null,
+        source: rpcSource,
+        identity,
+      });
+    } else {
+      const e = new DomainError(mutationResult.error.code, mutationResult.error.message);
+      e.details = mutationResult.error.details;
+      throw e;
+    }
   }
-  if (!data.record) return data;
+  if (!mutationResult.record) return mutationResult;
 
-  const table = data.moved_to || inferTable(name, args);
+  const table = mutationResult.moved_to || inferTable(name, args);
   // Preserve every business field in the complete mutation result, but omit tenancy/internal controls.
-  const { organization_id, pluginRevision, pluginArchiveReason, supabaseKey, twilioAuthToken, mlsApiKey, ...record } = data.record;
-  return { ...data, record: { ...record, ...project(table, data.record), _revision: pluginRevision } };
+  const { organization_id, pluginRevision, pluginArchiveReason, supabaseKey, twilioAuthToken, mlsApiKey, ...record } = mutationResult.record;
+  return { ...mutationResult, record: { ...record, ...project(table, mutationResult.record), _revision: pluginRevision } };
 }
