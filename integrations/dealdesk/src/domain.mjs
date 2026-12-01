@@ -599,6 +599,92 @@ export function scopeOrgQuery(query, table, org, masterOrg = 'org_azre_00001') {
   return query.eq('organization_id', org);
 }
 
+const POSTGREST_SAFE_FILTER_KEY = /^[A-Za-z0-9_ $-]+$/;
+
+export function isPostgrestSafeFilterKey(key) {
+  return typeof key === 'string' && POSTGREST_SAFE_FILTER_KEY.test(key);
+}
+
+export function matchesInMemoryFilters(row, entries) {
+  if (!row || typeof row !== 'object') return false;
+  for (const [key, expected] of entries) {
+    if (expected === undefined) continue;
+    const actual = row[key];
+    if (actual === expected) continue;
+    if (typeof actual === 'boolean' && typeof expected === 'string') {
+      if (expected === 'true' && actual === true) continue;
+      if (expected === 'false' && actual === false) continue;
+    }
+    if (typeof actual === 'number' && typeof expected === 'string' && expected.trim() !== '' && Number(expected) === actual) {
+      continue;
+    }
+    if (typeof actual === 'string' && typeof expected === 'number' && actual === String(expected)) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+export async function runFilteredQuery({
+  buildQuery,
+  filters = {},
+  offset = 0,
+  limit = 25,
+  onError,
+}) {
+  const safeFilters = [];
+  const inMemoryFilters = [];
+  for (const [key, value] of Object.entries(filters || {})) {
+    if (value === undefined) continue;
+    if (isPostgrestSafeFilterKey(key)) {
+      safeFilters.push([key, value]);
+    } else {
+      inMemoryFilters.push([key, value]);
+    }
+  }
+
+  const applySafe = q => {
+    let cur = q;
+    for (const [k, v] of safeFilters) cur = cur.eq(k, v);
+    return cur;
+  };
+
+  if (inMemoryFilters.length === 0) {
+    const { data, error } = await applySafe(buildQuery()).range(offset, offset + limit);
+    if (error) onError(error);
+    const rows = data || [];
+    return {
+      rows: rows.slice(0, limit),
+      hasMore: rows.length > limit,
+    };
+  }
+
+  const targetCount = offset + limit + 1;
+  const batchSize = Math.min(Math.max(limit * 4, 200), 500);
+  const matched = [];
+  let cursor = 0;
+
+  while (matched.length < targetCount) {
+    const { data, error } = await applySafe(buildQuery()).range(cursor, cursor + batchSize - 1);
+    if (error) onError(error);
+    const batch = data || [];
+    for (const row of batch) {
+      if (matchesInMemoryFilters(row, inMemoryFilters)) {
+        matched.push(row);
+        if (matched.length >= targetCount) break;
+      }
+    }
+    if (batch.length < batchSize) break;
+    cursor += batch.length;
+  }
+
+  return {
+    rows: matched.slice(offset, offset + limit),
+    hasMore: matched.length > offset + limit,
+  };
+}
+
 export class DomainError extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }

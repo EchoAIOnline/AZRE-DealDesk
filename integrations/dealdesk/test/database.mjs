@@ -45,7 +45,14 @@ class Query {
   constructor(pg,table) {this.pg=pg;this.table=table;this.conditions=[];this.mode='select';this.params=[];}
   bind(v) {this.params.push(v!==null && typeof v==='object'?JSON.stringify(v):v);return '$'+this.params.length;}
   select() {return this;}
-  eq(k,v) {this.conditions.push(`${quote(k)} = ${this.bind(v)}`);return this;}
+  eq(k,v) {
+    if (/[^A-Za-z0-9_ $-]/.test(String(k))) {
+      this.badFilterError = { code: 'PGRST100', message: `failed to parse filter (${k})` };
+      return this;
+    }
+    this.conditions.push(`${quote(k)} = ${this.bind(v)}`);
+    return this;
+  }
   is(k,v) {if(v!==null)throw Error('Only null supported');this.conditions.push(`${quote(k)} IS NULL`);return this;}
   or(expr) {
     const parts = String(expr).split(',').map(c => c.trim()).filter(Boolean).map(clause => {
@@ -70,6 +77,7 @@ class Query {
   update(payload) {this.mode='update';this.payload=payload;return this;}
   delete() {this.mode='delete';return this;}
   async run() {
+    if (this.badFilterError) return { data: null, error: this.badFilterError };
     let sql;
     if(this.mode==='insert') sql=`INSERT INTO ${quote(this.table)} (${Object.keys(this.payload).map(quote).join(',')}) VALUES (${Object.values(this.payload).map(v=>this.bind(v)).join(',')}) RETURNING *`;
     else if(this.mode==='update') sql=`UPDATE ${quote(this.table)} SET ${Object.entries(this.payload).map(([k,v])=>`${quote(k)}=${this.bind(v)}`).join(',')} WHERE ${this.conditions.join(' AND ')} RETURNING *`;

@@ -30,12 +30,12 @@ before(async () => {
   await pg.exec(await readFile(new URL('../backend/009-users-activity-dashboard.sql',import.meta.url),'utf8'));
   await pg.query('INSERT INTO "PluginOAuthGrants" (client_id,user_id,organization_id,resource,enabled) VALUES ($1,$2,$3,$4,true)',[clientId,user,ORGANIZATION,RESOURCE]);
   await pg.query('INSERT INTO "Deals" (id,address,organization_id) VALUES ($1,$2,$3),($4,$5,$6)',[randomUUID(),'AZRE fixture',ORGANIZATION,randomUUID(),'Other org private address','other']);
-  await pg.query('INSERT INTO "OffMarketProperties" (id,"Address","City","State","Interested","Trash",organization_id,"pluginArchivedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8),($9,$10,$11,$12,$13,$14,$15,$16),($17,$18,$19,$20,$21,$22,$23,$24),($25,$26,$27,$28,$29,$30,$31,$32),($33,$34,$35,$36,$37,$38,$39,$40)',[
-    101,'101 Peachtree St','Atlanta','GA',true,false,ORGANIZATION,null,
-    102,'102 Oak Ave','Marietta','GA',false,false,ORGANIZATION,null,
-    103,'103 Archived Rd','Atlanta','GA',true,false,ORGANIZATION,'2026-01-01T00:00:00Z',
-    104,'104 Private Blvd','Atlanta','GA',true,false,'other',null,
-    105,'105 UI Imported Rd','Roswell','GA',true,false,null,null,
+  await pg.query('INSERT INTO "OffMarketProperties" (id,"Address","City","State","Interested","I\'m Not Interested","Trash",organization_id,"pluginArchivedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9),($10,$11,$12,$13,$14,$15,$16,$17,$18),($19,$20,$21,$22,$23,$24,$25,$26,$27),($28,$29,$30,$31,$32,$33,$34,$35,$36),($37,$38,$39,$40,$41,$42,$43,$44,$45)',[
+    101,'101 Peachtree St','Atlanta','GA',true,false,false,ORGANIZATION,null,
+    102,'102 Oak Ave','Marietta','GA',false,true,false,ORGANIZATION,null,
+    103,'103 Archived Rd','Atlanta','GA',true,true,false,ORGANIZATION,'2026-01-01T00:00:00Z',
+    104,'104 Private Blvd','Atlanta','GA',true,true,false,'other',null,
+    105,'105 UI Imported Rd','Roswell','GA',true,null,false,null,null,
   ]);
   keys = await generateKeyPair('ES256');
   keySet = createLocalJWKSet({keys:[{...await exportJWK(keys.publicKey),kid:'test'}]});
@@ -90,6 +90,14 @@ test('hosted MCP discovers only read tools, reads one organization and rejects a
     const filtered = await client.callTool({name:'search_off_market_properties',arguments:{filters:{City:'Atlanta',Interested:true}}});
     assert.equal(filtered.structuredContent.records.length,1);
     assert.equal(filtered.structuredContent.records[0].id,101);
+    const notInterestedTrue = await client.callTool({name:'search_off_market_properties',arguments:{filters:{"I'm Not Interested":true}}});
+    assert.equal(notInterestedTrue.isError,undefined);
+    assert.equal(notInterestedTrue.structuredContent.records.length,1);
+    assert.equal(notInterestedTrue.structuredContent.records[0].id,102);
+    const notInterestedFalse = await client.callTool({name:'search_off_market_properties',arguments:{filters:{"I'm Not Interested":false}}});
+    assert.equal(notInterestedFalse.isError,undefined);
+    assert.equal(notInterestedFalse.structuredContent.records.length,1);
+    assert.equal(notInterestedFalse.structuredContent.records[0].id,101);
     const prop = await client.callTool({name:'get_off_market_property',arguments:{property_id:101}});
     assert.equal(prop.structuredContent.record.Address,'101 Peachtree St');
     const nullOrgProp = await client.callTool({name:'get_off_market_property',arguments:{property_id:105}});

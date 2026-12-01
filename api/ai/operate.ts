@@ -3,7 +3,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { zillow, sendEmail, geminiComps, geminiChat } from "../mcp.js";
 import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations/dealdesk/src/zillow.mjs";
-import { DomainError } from "../../integrations/dealdesk/src/domain.mjs";
+import { DomainError, isPostgrestSafeFilterKey, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
 import { executeGetDashboard, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
@@ -232,6 +232,33 @@ export default async function handler(req: any, res: any) {
 
     switch (action) {
       case "read": {
+        const combinedFilters: Record<string, any> = {
+          ...(match && typeof match === "object" ? match : {}),
+          ...(body.filters && typeof body.filters === "object" ? body.filters : {}),
+        };
+        const hasUnsafeKey = Object.keys(combinedFilters).some(k => combinedFilters[k] !== undefined && !isPostgrestSafeFilterKey(k));
+        if (hasUnsafeKey) {
+          const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;
+          const limit = typeof body.limit === "number" && body.limit > 0 ? Math.min(body.limit, 500) : 1000;
+          let queryErr: any = null;
+          const { rows } = await runFilteredQuery({
+            buildQuery: () => {
+              let q = supabase.from(table).select("*");
+              if (id !== undefined) q = q.eq("id", id);
+              return q.order("id", { ascending: true });
+            },
+            filters: combinedFilters,
+            offset,
+            limit,
+            onError: err => {
+              queryErr = err;
+              throw new DomainError("DATABASE_ERROR", err?.message || "Database query failed.");
+            },
+          });
+          result = sanitizeData(table, rows);
+          error = queryErr;
+          break;
+        }
         let query = supabase.from(table).select("*");
         if (id !== undefined) query = query.eq("id", id);
         if (match) query = query.match(match);

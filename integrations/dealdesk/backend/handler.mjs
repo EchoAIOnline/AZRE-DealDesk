@@ -14,6 +14,7 @@ import {
   project,
   legacyNullOrgTables,
   scopeOrgQuery,
+  runFilteredQuery,
   DomainError,
   fail,
 } from '../src/domain.mjs';
@@ -398,22 +399,29 @@ export async function executeOperation(db, input, config) {
   const isBigintPk = bigintIdTables.includes(table);
 
   if (req.action === 'read') {
-    let q = scoped(db, table, org);
-    if (req.id !== undefined) q = q.eq('id', req.id);
-    if (!req.include_archived) q = q.is('pluginArchivedAt', null);
-    for (const [key, value] of Object.entries(req.filters || {})) {
+    for (const key of Object.keys(req.filters || {})) {
       if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', 'Unsupported filter.');
-      q = q.eq(key, value);
     }
-    if (req.query) {
-      // Do not interpolate user text into PostgREST's OR/filter grammar.
-      const column = searchQueryColumn[table] || 'name';
-      q = q.ilike(column, `%${req.query.replace(/[\\%_]/g, '\\$&')}%`);
-    }
-    const rows = checkDb(await q.order('id', { ascending: true }).range(req.offset, req.offset + req.limit));
+    const { rows, hasMore } = await runFilteredQuery({
+      buildQuery: () => {
+        let q = scoped(db, table, org);
+        if (req.id !== undefined) q = q.eq('id', req.id);
+        if (!req.include_archived) q = q.is('pluginArchivedAt', null);
+        if (req.query) {
+          // Do not interpolate user text into PostgREST's OR/filter grammar.
+          const column = searchQueryColumn[table] || 'name';
+          q = q.ilike(column, `%${req.query.replace(/[\\%_]/g, '\\$&')}%`);
+        }
+        return q.order('id', { ascending: true });
+      },
+      filters: req.filters || {},
+      offset: req.offset,
+      limit: req.limit,
+      onError: error => checkDb({ data: null, error }),
+    });
     return {
-      records: rows.slice(0, req.limit).map(r => expose(table, r)),
-      next_offset: rows.length > req.limit ? req.offset + req.limit : null,
+      records: rows.map(r => expose(table, r)),
+      next_offset: hasMore ? req.offset + req.limit : null,
     };
   }
 

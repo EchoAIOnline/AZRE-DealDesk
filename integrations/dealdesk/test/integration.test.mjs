@@ -198,6 +198,10 @@ test('full user capabilities: lockBoxCode, Agents/Wholesalers/JVDeals/OffMarket 
   const omFiltered=await invoke('search_off_market_properties',{filters:{'Text Message 2 Sent':true,'TMS 2 Date and Time':tms2Ts,'Called Owner Try 3':true,'Called Try 3 Date and Time':call3Ts,'Renovation ARV Toggle':true,'New Construction ARV Toggle':false}},{client:{operate:run}});
   assert.equal(omFiltered.records.length,1);
   assert.equal(omFiltered.records[0].id,om.id);
+  const omNotIntFalse=await invoke('search_off_market_properties',{filters:{"I'm Not Interested":false}},{client:{operate:run}});
+  assert.equal(omNotIntFalse.records.length,1);
+  assert.equal(omNotIntFalse.records[0].id,om.id);
+  assert.equal((await invoke('search_off_market_properties',{filters:{"I'm Not Interested":true}},{client:{operate:run}})).records.length,0);
   await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Existing UI modal plain note'),om.id]);
   const omReadBeforeNote=(await run({action:'read',table:'OffMarketProperties',id:om.id})).records[0];
   const omNoted=(await invoke('add_off_market_note',{property_id:om.id,body:'Called owner, left voicemail',category:'Call',expected_revision:omReadBeforeNote._revision},{client:{operate:run},writes:true})).record;

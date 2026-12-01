@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { createSchema, patchSchema, fields, scopeOrgQuery, fail } from './domain.mjs';
+import { createSchema, patchSchema, fields, scopeOrgQuery, runFilteredQuery, fail } from './domain.mjs';
 
 export const offMarketFilterShape = {
   City: z.string().max(200).optional(),
@@ -86,30 +86,37 @@ export async function executeOffMarketRead(db, name, input, organizationId) {
     const row = data && data[0] ? projectOffMarketProperty(data[0]) : null;
     return { templates: row };
   }
-  let q = scopeOrgQuery(
-    db.from('OffMarketProperties').select('*'),
-    'OffMarketProperties',
-    organizationId,
-  );
   if (name === 'get_off_market_property') {
-    const { data, error } = await q.eq('id', args.property_id);
+    const { data, error } = await scopeOrgQuery(
+      db.from('OffMarketProperties').select('*'),
+      'OffMarketProperties',
+      organizationId,
+    ).eq('id', args.property_id);
     if (error) fail('DATABASE_ERROR', 'Database operation failed. Verify the migration and field schema; details are confined to the database.');
     if (!data || data.length !== 1) fail('NOT_FOUND', 'Record not found.');
     return { record: projectOffMarketProperty(data[0]) };
   }
-  if (!args.include_archived) q = q.is('pluginArchivedAt', null);
-  for (const [key, value] of Object.entries(args.filters || {})) {
-    if (value !== undefined) q = q.eq(key, value);
-  }
-  if (args.query) {
-    q = q.ilike('Address', `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
-  }
-  const { data, error } = await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
-  if (error) fail('DATABASE_ERROR', 'Database operation failed. Verify the migration and field schema; details are confined to the database.');
-  const rows = data || [];
+  const { rows, hasMore } = await runFilteredQuery({
+    buildQuery: () => {
+      let q = scopeOrgQuery(
+        db.from('OffMarketProperties').select('*'),
+        'OffMarketProperties',
+        organizationId,
+      );
+      if (!args.include_archived) q = q.is('pluginArchivedAt', null);
+      if (args.query) {
+        q = q.ilike('Address', `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
+      }
+      return q.order('id', { ascending: true });
+    },
+    filters: args.filters || {},
+    offset: args.offset,
+    limit: args.limit,
+    onError: () => fail('DATABASE_ERROR', 'Database operation failed. Verify the migration and field schema; details are confined to the database.'),
+  });
   return {
-    records: rows.slice(0, args.limit).map(projectOffMarketProperty),
-    next_offset: rows.length > args.limit ? args.offset + args.limit : null,
+    records: rows.map(projectOffMarketProperty),
+    next_offset: hasMore ? args.offset + args.limit : null,
   };
 }
 
