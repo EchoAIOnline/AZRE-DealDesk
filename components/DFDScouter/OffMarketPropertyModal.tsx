@@ -1252,6 +1252,8 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           next['Ownership Length (Months)'] = String(Number((parsed * MONTHS_PER_YEAR).toFixed(2)));
         }
       }
+    } else if (key === 'Zillow Estimate') {
+      next['Estimated Value'] = value;
     }
     setFormState(next);
     if (
