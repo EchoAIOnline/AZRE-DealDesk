@@ -529,6 +529,8 @@ export interface OffMarketProperty {
   'Called Try 1 Date and Time'?: string | null;
   'Called Try 2 Date and Time'?: string | null;
   'Called Try 3 Date and Time'?: string | null;
+  'DNC Status'?: boolean | null;
+  'DNC Date and Time'?: string | Record<string, any> | null;
   'Text Message Templates'?: Record<string, any> | string[] | null;
   'Renovation ARV'?: number | null;
   'Renovation ARV Toggle'?: boolean | null;

@@ -31,6 +31,7 @@ import {
   MessageSquare,
   Edit3,
   TrendingUp,
+  Ban,
 } from 'lucide-react';
 import { Comparable, OffMarketProperty } from '../../types';
 import { supabase } from '../../services/api';
@@ -185,6 +186,71 @@ const formatActionTimestamp = (val?: string | null): string | null => {
     hour: 'numeric',
     minute: '2-digit',
   });
+};
+
+const DNC_TIMESTAMP_CANDIDATES = [
+  'DNC Date and Time',
+  'DNC Status Date and Time',
+  'DNC Date & Time',
+  'DNC Status Date & Time',
+  'DNC Timestamp',
+  'DNC Date',
+];
+
+const DNC_LOCAL_TS_STORAGE_KEY = 'azre_off_market_dnc_timestamps';
+
+const resolveDncTimestampColumn = (prop: Record<string, any>): string | null => {
+  for (const candidate of DNC_TIMESTAMP_CANDIDATES) {
+    if (Object.prototype.hasOwnProperty.call(prop, candidate)) {
+      return candidate;
+    }
+  }
+  const dynamicKey = Object.keys(prop).find(
+    (k) => k !== 'DNC Status' && /dnc/i.test(k) && /(date|time|at|stamp)/i.test(k)
+  );
+  return dynamicKey || null;
+};
+
+const normalizeDncDateTimeValue = (raw: unknown): string | null => {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return trimmed || null;
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const candidate = obj.timestamp ?? obj.dateTime ?? obj.date_time ?? obj.iso ?? obj.date ?? obj.value;
+    if (typeof candidate === 'string' && candidate.trim()) {
+      return candidate.trim();
+    }
+  }
+  return null;
+};
+
+const readLocalDncTimestamp = (propertyId: number): string | null => {
+  try {
+    const raw = localStorage.getItem(DNC_LOCAL_TS_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    return typeof map?.[String(propertyId)] === 'string' ? map[String(propertyId)] : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeLocalDncTimestamp = (propertyId: number, ts: string | null) => {
+  try {
+    const raw = localStorage.getItem(DNC_LOCAL_TS_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    if (ts) {
+      map[String(propertyId)] = ts;
+    } else {
+      delete map[String(propertyId)];
+    }
+    localStorage.setItem(DNC_LOCAL_TS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
 };
 
 export const DATE_OFF_MARKET_COLUMNS = new Set<keyof OffMarketProperty>([
@@ -550,6 +616,15 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     property['Called Try 3 Date and Time'] ?? null,
   ]);
   const [markingCalledTry, setMarkingCalledTry] = useState<1 | 2 | 3 | null>(null);
+  const [dncStatus, setDncStatus] = useState<boolean>(() => property['DNC Status'] === true);
+  const [dncDateTime, setDncDateTime] = useState<string | null>(() => {
+    const tsCol = resolveDncTimestampColumn(property as Record<string, any>);
+    const rawDb = tsCol ? (property as Record<string, any>)[tsCol] : property['DNC Date and Time'];
+    const fromDb = normalizeDncDateTimeValue(rawDb);
+    if (fromDb) return fromDb;
+    return property['DNC Status'] === true && property.id ? readLocalDncTimestamp(property.id) : null;
+  });
+  const [isMarkingDnc, setIsMarkingDnc] = useState(false);
   const [textGeneratorError, setTextGeneratorError] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
 
@@ -758,6 +833,13 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       property['Called Try 2 Date and Time'] ?? null,
       property['Called Try 3 Date and Time'] ?? null,
     ]);
+    const nextDnc = property['DNC Status'] === true;
+    const dncTsCol = resolveDncTimestampColumn(property as Record<string, any>);
+    const nextDncTs = normalizeDncDateTimeValue(
+      dncTsCol ? (property as Record<string, any>)[dncTsCol] : property['DNC Date and Time']
+    );
+    setDncStatus(nextDnc);
+    setDncDateTime(nextDnc ? (nextDncTs || (property.id ? readLocalDncTimestamp(property.id) : null)) : null);
 
     const nextRenoComps: [Comparable | null, Comparable | null, Comparable | null] = [
       normalizeComparableInput(property['Renovation Comparable 1']),
@@ -1011,6 +1093,71 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }
   };
 
+  const handleToggleDnc = async () => {
+    if (isNewProperty) {
+      setTextGeneratorError('Please click Save first before marking DNC.');
+      return;
+    }
+    setIsMarkingDnc(true);
+    setTextGeneratorError(null);
+    const nextDnc = !dncStatus;
+    const nextTimestamp = nextDnc ? new Date().toISOString() : null;
+    const detectedTsCol = resolveDncTimestampColumn(property as Record<string, any>);
+    const primaryTsCol = detectedTsCol || 'DNC Date and Time';
+
+    try {
+      let updatePayload: Record<string, any> = {
+        'DNC Status': nextDnc,
+        [primaryTsCol]: nextTimestamp,
+      };
+
+      let { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update(updatePayload)
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (
+        error &&
+        !detectedTsCol &&
+        /column|schema cache/i.test(error.message || '') &&
+        error.message.includes('DNC Date and Time')
+      ) {
+        updatePayload = { 'DNC Status': nextDnc };
+        const fallbackRes = await supabase
+          .from('OffMarketProperties')
+          .update(updatePayload)
+          .eq('id', property.id)
+          .select()
+          .single();
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
+
+      if (error) {
+        throw new Error(error.message || 'Failed to update DNC Status in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        ...updatePayload,
+      };
+      const savedTsCol = resolveDncTimestampColumn(saved as Record<string, any>) || primaryTsCol;
+      const resolvedTs = nextDnc
+        ? (normalizeDncDateTimeValue((saved as Record<string, any>)[savedTsCol]) ?? nextTimestamp)
+        : null;
+      writeLocalDncTimestamp(property.id, resolvedTs);
+      setDncStatus(nextDnc);
+      setDncDateTime(resolvedTs);
+      onPropertyUpdated?.(saved);
+    } catch (err: any) {
+      setTextGeneratorError(err?.message || 'Failed to update DNC Status.');
+    } finally {
+      setIsMarkingDnc(false);
+    }
+  };
+
   const handleSaveTemplates = async (updatedTemplates: TextMessageTemplatesConfig) => {
     if (onSaveTemplates) {
       await onSaveTemplates(updatedTemplates);
@@ -1171,6 +1318,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           'text message sent'.includes(q) ||
           'called'.includes(q) ||
           'owner called'.includes(q) ||
+          'dnc'.includes(q) ||
           'text message templates'.includes(q) ||
           'owner 1 owner 2 owner 3 owner 4'.includes(q) ||
           'text template 1 text template 2 text template 3 text template 4'.includes(q) ||
@@ -2031,9 +2179,9 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                   </div>
                 ) : section.id === 'text-message-generator' ? (
                   <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-4">
-                    {/* Action Buttons: Edit Text Message Templates, Text Message 1-3 Sent & Called - Try 1-3 */}
+                    {/* Action Buttons: Edit Text Message Templates, DNC, Text Message 1-3 Sent & Called - Try 1-3 */}
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-stretch gap-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setIsTemplateModalOpen(true)}
@@ -2041,6 +2189,38 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                         >
                           <Edit3 size={13} className="text-blue-500 shrink-0" />
                           <span>Edit Text Message Templates</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isMarkingDnc || markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
+                          onClick={handleToggleDnc}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
+                            dncStatus
+                              ? 'bg-red-600 border-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:border-red-600 dark:hover:bg-red-700'
+                              : 'bg-white dark:bg-gray-800 border-red-500 dark:border-red-500 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40'
+                          }`}
+                        >
+                          {isMarkingDnc ? (
+                            <Loader2 size={13} className="animate-spin shrink-0" />
+                          ) : (
+                            <Ban
+                              size={13}
+                              className={`shrink-0 ${dncStatus ? 'text-white' : 'text-red-500 dark:text-red-400'}`}
+                            />
+                          )}
+                          <div className="flex flex-col leading-tight">
+                            <span>DNC</span>
+                            {dncStatus && dncDateTime && (
+                              <span
+                                className={`text-[10px] font-normal mt-0.5 ${
+                                  dncStatus ? 'text-red-100' : 'text-red-500/80 dark:text-red-400/80'
+                                }`}
+                              >
+                                {formatActionTimestamp(dncDateTime)}
+                              </span>
+                            )}
+                          </div>
                         </button>
                       </div>
 
@@ -2053,7 +2233,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                             <button
                               key={`text-msg-sent-${tryNum}`}
                               type="button"
-                              disabled={markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
+                              disabled={isMarkingDnc || markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
                               onClick={() => handleMarkTextMessageSent(tryNum)}
                               className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
                                 isSent
@@ -2093,7 +2273,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                             <button
                               key={`called-try-${tryNum}`}
                               type="button"
-                              disabled={markingCalledTry !== null || markingTextTry !== null || isSaving || isDeleting}
+                              disabled={isMarkingDnc || markingCalledTry !== null || markingTextTry !== null || isSaving || isDeleting}
                               onClick={() => handleMarkCalled(tryNum)}
                               className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
                                 isCalled
