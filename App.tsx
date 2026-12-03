@@ -1718,9 +1718,20 @@ export default function App() {
           isOffMarket = overrides.pipelineType === 'off-market';
           isAzreQueue = overrides.pipelineType === 'azre-queue';
       }
+      const targetQueueStatus = overrides?.queueStatus || 'In Queue';
+      const resolvedPipelineType = isDfd
+          ? 'dfd'
+          : targetQueueStatus === 'In Queue'
+              ? 'azre-queue'
+              : (isOffMarket ? 'off-market' : 'mls');
+      const resolvedListingType = overrides?.listingType || (
+          isAzreQueue
+              ? ((pipelineSubStage === 'Off-Market' || azreQueueStage === 'Off-Market') ? 'Off-Market' : 'Listed On MLS')
+              : (isOffMarket ? 'Off-Market' : 'Listed On MLS')
+      );
       const newDealInit: Deal = {
           id: generateId(), 
-          pipelineType: isDfd ? 'dfd' : (isOffMarket ? 'off-market' : (isAzreQueue ? 'azre-queue' : 'mls')),
+          pipelineType: resolvedPipelineType,
           createdAt: new Date().toISOString(),
           address: '',
           mls: '',
@@ -1778,9 +1789,14 @@ export default function App() {
               date: new Date().toISOString(),
               user: currentUser?.name || 'Unknown'
           }],
-          queueStatus: isAzreQueue ? 'In Queue' : 'In Pipeline',
-          listingType: isAzreQueue ? ((pipelineSubStage === 'Off-Market' || azreQueueStage === 'Off-Market') ? 'Off-Market' : 'Listed On MLS') : (isOffMarket ? 'Off-Market' : 'Listed On MLS'),
-          ...overrides
+          queueStatus: targetQueueStatus,
+          listingType: resolvedListingType,
+          ...overrides,
+          ...(isDfd ? { pipelineType: 'dfd' } : {
+              pipelineType: resolvedPipelineType,
+              queueStatus: targetQueueStatus,
+              listingType: resolvedListingType,
+          })
       };
       try {
         const tableName = isDfd ? 'JVDeals' : 'Deals'; console.log('Adding deal:', newDealInit);

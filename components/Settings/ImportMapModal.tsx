@@ -147,6 +147,9 @@ export const ImportMapModal: React.FC<ImportMapModalProps> = ({ file, onClose, o
                 const deal: any = {
                     id: generateId(),
                     createdAt: now,
+                    pipelineType: 'azre-queue',
+                    queueStatus: 'In Queue',
+                    listingType: 'Listed On MLS',
                     offerDecision: 'No Offer Made Yet',
                     offerDecisionTracking: [{
                         status: 'No Offer Made Yet',

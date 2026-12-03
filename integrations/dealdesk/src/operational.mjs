@@ -227,7 +227,7 @@ export const operationalTools = [
   },
   {
     name: 'create_deal',
-    description: 'Create an AZRE acquisition opportunity using only known facts. offerDecision is Pipeline Status and defaults to No Offer Made Yet. Address/MLS duplicates return DUPLICATE with existing records. Defaults queueStatus to In Pipeline; use In Queue for AZRE Queue.',
+    description: 'Create an AZRE acquisition opportunity using only known facts. offerDecision is Pipeline Status and defaults to No Offer Made Yet. Address/MLS duplicates return DUPLICATE with existing records. Defaults queueStatus to In Queue (AZRE Queue); use In Pipeline for active pipelines.',
     schema: z.object({ fields: dealCreate, request_id: z.uuid().optional().describe('Optional idempotency UUID; reuse on retries.') }).strict(),
   },
   {

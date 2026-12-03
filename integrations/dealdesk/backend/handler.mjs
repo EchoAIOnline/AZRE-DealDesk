@@ -447,15 +447,15 @@ export async function executeOperation(db, input, config) {
 
     let defaults = {};
     if (table === 'Deals') {
+      const effectiveQueueStatus = payload.queueStatus || 'In Queue';
       defaults = {
         status: 'Analyzing',
         offerDecision: 'No Offer Made Yet',
         logs: [],
         dealType: [],
         dispo: { photos: false, blast: false },
-        ...(payload.queueStatus !== undefined
-          ? { pipelineType: computeDealPipelineType(payload.queueStatus, payload.listingType || 'Listed On MLS') }
-          : {}),
+        queueStatus: effectiveQueueStatus,
+        pipelineType: computeDealPipelineType(effectiveQueueStatus, payload.listingType || 'Listed On MLS'),
       };
     } else if (table === 'JVDeals') {
       defaults = {

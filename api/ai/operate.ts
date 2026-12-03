@@ -92,6 +92,8 @@ export default async function handler(req: any, res: any) {
       const data = safeZillowData(Array.isArray(items) ? items : [items]);
       if (body.create_deal && Array.isArray(items) && items.length === 1) {
         const mapped: Record<string, any> = mapZillow(items[0]);
+        const requestedQueueStatus = body.queueStatus || payload?.queueStatus;
+        const queueStatus = requestedQueueStatus === "In Pipeline" ? "In Pipeline" : "In Queue";
         const newDeal = {
           id: randomUUID(),
           status: "Analyzing",
@@ -99,9 +101,9 @@ export default async function handler(req: any, res: any) {
           logs: [],
           dealType: [],
           dispo: { photos: false, blast: false },
-          queueStatus: "In Pipeline",
-          pipelineType: mapped.listingType === "Off-Market" ? "off-market" : "mls",
           ...mapped,
+          queueStatus,
+          pipelineType: queueStatus === "In Queue" ? "azre-queue" : (mapped.listingType === "Off-Market" ? "off-market" : "mls"),
           organization_id: org,
         };
         const { data: created, error } = await supabase.from("Deals").insert(newDeal).select();
@@ -278,7 +280,21 @@ export default async function handler(req: any, res: any) {
       }
       case "create": {
         if (!payload) return res.status(400).json({ error: "Missing payload for create" });
-        const createResponse = await supabase.from(table).insert(payload).select();
+        let insertPayload = payload;
+        if (table === "Deals" && !Array.isArray(payload) && typeof payload === "object") {
+          const isDfd = payload.pipelineType === "dfd" || payload.pipelineType === "jv";
+          if (!isDfd) {
+            const queueStatus = payload.queueStatus ?? (payload.pipelineType === "mls" || payload.pipelineType === "off-market" ? "In Pipeline" : "In Queue");
+            const pipelineType = payload.pipelineType ?? (queueStatus === "In Queue" ? "azre-queue" : (payload.listingType === "Off-Market" ? "off-market" : "mls"));
+            insertPayload = {
+              listingType: "Listed On MLS",
+              ...payload,
+              queueStatus,
+              pipelineType,
+            };
+          }
+        }
+        const createResponse = await supabase.from(table).insert(insertPayload).select();
         result = sanitizeData(table, createResponse.data);
         error = createResponse.error;
         break;
