@@ -544,3 +544,48 @@ export interface OffMarketProperty {
   'New Construction Comparable 3'?: Comparable | null;
 }
 
+export type DashboardWidgetType =
+  | 'welcome-greeting'
+  | 'total-deals'
+  | 'under-contract'
+  | 'potential-revenue'
+  | 'closed-deals'
+  | 'deals-overview'
+  | 'upcoming-tasks'
+  | 'pipeline-deals-added'
+  | 'total-lois-sent'
+  | 'loi-sent-by-user'
+  | 'total-agent-texts'
+  | 'agent-texts-by-user'
+  | 'agent-conversations'
+  | 'total-owner-texts'
+  | 'owner-texts-by-user'
+  | 'owner-conversations'
+  | 'listings-removed'
+  | 'offers-declined'
+  | 'deal-canceled'
+  | 'recent-deals'
+  | 'activity-feed';
+
+export interface DashboardWidgetItem {
+  id: string;
+  widgetType: DashboardWidgetType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zIndex: number;
+}
+
+export interface CustomDashboard {
+  id: string;
+  name: string;
+  user_id?: string | null;
+  user_name?: string | null;
+  organization_id?: string | null;
+  widgets: DashboardWidgetItem[];
+  is_default?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

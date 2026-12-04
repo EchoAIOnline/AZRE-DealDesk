@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Deal, Agent, Buyer, User as UserType, ActivityLog, OffMarketProperty } from '../../types';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
-import { Filter, Plus, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight, Briefcase, FileText, DollarSign, CheckCircle, Clock, MoreHorizontal, Layout, Calendar, Mail, Search, Bell, Settings } from 'lucide-react';
-import { formatCurrency, getLogTimestamp, processPhotoUrl, timeAgo } from '../../services/utils';
+import { Deal, Agent, Buyer, User as UserType, ActivityLog, OffMarketProperty, DashboardWidgetItem, DashboardWidgetType, CustomDashboard } from '../../types';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { Plus, PlusCircle, TrendingUp, TrendingDown, Briefcase, FileText, DollarSign, CheckCircle, MoreHorizontal, Pencil, Save, CopyPlus, RotateCcw, X, LayoutGrid } from 'lucide-react';
+import { formatCurrency, generateId, timeAgo } from '../../services/utils';
 import { POTENTIAL_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CLOSED_STATUSES } from '../../constants';
 import { RecentDealCard } from './RecentDealCard';
 import { activityLogService } from '../../services/activityLogService';
 import { api, supabase } from '../../services/api';
+import { FreeFormWidgetFrame } from './FreeFormWidgetFrame';
+import { AddWidgetDrawer } from './AddWidgetDrawer';
+import { DashboardWidgetMeta, getDefaultDashboardWidgets, getWidgetMeta } from './dashboardWidgets';
 
 interface DashboardProps {
     currentUser: UserType | null;
@@ -21,7 +24,87 @@ interface DashboardProps {
     onAddDeal: () => void;
 }
 
-const DASHBOARD_BG_KEY = 'azre_dashboard_bg_images_v1';
+const CUSTOM_DASHBOARDS_STORAGE_KEY = 'azre_custom_dashboards_v1';
+const ACTIVE_DASHBOARD_STORAGE_KEY = 'azre_active_dashboard_id_v1';
+
+const cloneWidgets = (items: DashboardWidgetItem[]): DashboardWidgetItem[] =>
+    items.map((w) => ({ ...w }));
+
+const WELCOME_MIGRATED_STORAGE_KEY = 'azre_welcome_widget_migrated_ids_v1';
+
+const getWelcomeMigratedIds = (): Set<string> => {
+    try {
+        const raw = localStorage.getItem(WELCOME_MIGRATED_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+    } catch {
+        return new Set();
+    }
+};
+
+const markWelcomeMigratedId = (id: string) => {
+    try {
+        const set = getWelcomeMigratedIds();
+        if (!set.has(id)) {
+            set.add(id);
+            localStorage.setItem(WELCOME_MIGRATED_STORAGE_KEY, JSON.stringify(Array.from(set)));
+        }
+    } catch {
+        // Ignore storage errors
+    }
+};
+
+const upgradeLegacyDefaultWidgets = (
+    items: DashboardWidgetItem[],
+    dashboardId?: string,
+    isDefault?: boolean
+): DashboardWidgetItem[] => {
+    const migrated = dashboardId ? getWelcomeMigratedIds().has(dashboardId) : false;
+    if (
+        !migrated &&
+        isDefault &&
+        items.length > 0 &&
+        !items.some((w) => w.widgetType === 'welcome-greeting') &&
+        items.some((w) => w.id === 'w-total-deals' && w.y === 0)
+    ) {
+        return [
+            {
+                id: 'w-welcome-greeting',
+                widgetType: 'welcome-greeting',
+                x: 0,
+                y: 0,
+                width: 560,
+                height: 84,
+                zIndex: 1,
+            },
+            ...items.map((w) => ({
+                ...w,
+                y: w.y + 104,
+                zIndex: (w.zIndex || 1) + 1,
+            })),
+        ];
+    }
+    return items;
+};
+
+const readLocalDashboards = (): CustomDashboard[] => {
+    try {
+        const raw = localStorage.getItem(CUSTOM_DASHBOARDS_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+};
+
+const writeLocalDashboards = (dashboards: CustomDashboard[]) => {
+    try {
+        localStorage.setItem(CUSTOM_DASHBOARDS_STORAGE_KEY, JSON.stringify(dashboards));
+    } catch {
+        // Ignore storage quota errors
+    }
+};
 
 export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents, buyers, onEdit, onUpdate, onDelete, onMove, onAddDeal }) => {
     const navigate = useNavigate();
@@ -520,52 +603,466 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         }).length;
     }, [offMarketProps, ownerConvosTimeframe]);
 
-    const renderTrend = (trend: number, isCurrency = false) => {
-        const isPositive = trend >= 0;
-        const Icon = isPositive ? TrendingUp : TrendingDown;
-        const colorClass = isPositive ? 'text-green-400' : 'text-red-400';
-        
-        const formattedTrend = isCurrency 
-            ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Math.abs(trend))
-            : Math.abs(trend).toString();
-            
-        return (
-            <div className={`flex items-center gap-1 text-sm ${colorClass}`}>
-                <Icon size={14} />
-                <span>{isPositive ? '+' : '-'}{formattedTrend}</span>
-                <span className="text-gray-500 text-xs ml-1">vs last 7 days</span>
-            </div>
-        );
+    // --- Free-Form Dashboard Layout & Edit Mode State ---
+    const [savedDashboards, setSavedDashboards] = useState<CustomDashboard[]>(() => readLocalDashboards());
+    const [activeDashboardId, setActiveDashboardId] = useState<string>(() => {
+        try {
+            return localStorage.getItem(ACTIVE_DASHBOARD_STORAGE_KEY) || 'default';
+        } catch {
+            return 'default';
+        }
+    });
+    const [widgets, setWidgets] = useState<DashboardWidgetItem[]>(() => {
+        const local = readLocalDashboards();
+        let storedId = 'default';
+        try {
+            storedId = localStorage.getItem(ACTIVE_DASHBOARD_STORAGE_KEY) || 'default';
+        } catch {
+            storedId = 'default';
+        }
+        const match = local.find((d) => d.id === storedId) || (storedId === 'default' ? local.find((d) => d.is_default) : undefined);
+        return match && Array.isArray(match.widgets)
+            ? cloneWidgets(upgradeLegacyDefaultWidgets(match.widgets, match.id, match.is_default))
+            : getDefaultDashboardWidgets();
+    });
+    const [preEditSnapshot, setPreEditSnapshot] = useState<DashboardWidgetItem[] | null>(null);
+    const [isEditMode, setIsEditMode] = useState(false);
+    const [isAddWidgetDrawerOpen, setIsAddWidgetDrawerOpen] = useState(false);
+    const [isSaveAsModalOpen, setIsSaveAsModalOpen] = useState(false);
+    const [saveAsName, setSaveAsName] = useState('');
+    const [isAddDashboardModalOpen, setIsAddDashboardModalOpen] = useState(false);
+    const [newDashboardName, setNewDashboardName] = useState('');
+    const [editingDashboardName, setEditingDashboardName] = useState('');
+    const [preEditDashboardName, setPreEditDashboardName] = useState<string | null>(null);
+    const [isRenamingTab, setIsRenamingTab] = useState(false);
+    const [isSavingDashboard, setIsSavingDashboard] = useState(false);
+    const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+
+    const CANONICAL_CANVAS_WIDTH = 1200;
+    const MIN_RESPONSIVE_CANVAS_WIDTH = 960;
+    const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+    const [containerWidth, setContainerWidth] = useState<number>(CANONICAL_CANVAS_WIDTH);
+
+    useEffect(() => {
+        const el = canvasContainerRef.current;
+        if (!el) return;
+
+        const updateWidth = () => {
+            const next = el.clientWidth;
+            if (next > 0) setContainerWidth(next);
+        };
+        updateWidth();
+
+        if (typeof ResizeObserver !== 'undefined') {
+            const observer = new ResizeObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.contentRect.width > 0) {
+                        setContainerWidth(entry.contentRect.width);
+                    }
+                }
+            });
+            observer.observe(el);
+            return () => observer.disconnect();
+        }
+
+        window.addEventListener('resize', updateWidth);
+        return () => window.removeEventListener('resize', updateWidth);
+    }, []);
+
+    const isEditModeRef = useRef(isEditMode);
+    useEffect(() => {
+        isEditModeRef.current = isEditMode;
+    }, [isEditMode]);
+
+    // Load custom dashboards from Supabase on mount and merge with local storage
+    useEffect(() => {
+        let cancelled = false;
+        const loadDashboards = async () => {
+            try {
+                const remote = (await api.load('CustomDashboards')) as CustomDashboard[];
+                if (cancelled || !Array.isArray(remote) || remote.length === 0) return;
+
+                const local = readLocalDashboards();
+                const mergedMap = new Map<string, CustomDashboard>();
+                local.forEach((d) => {
+                    if (d && d.id) mergedMap.set(d.id, d);
+                });
+                remote.forEach((d) => {
+                    if (d && d.id) {
+                        mergedMap.set(d.id, {
+                            ...d,
+                            widgets: Array.isArray(d.widgets) ? d.widgets : [],
+                        });
+                    }
+                });
+                const merged = Array.from(mergedMap.values());
+                setSavedDashboards(merged);
+                writeLocalDashboards(merged);
+
+                if (!isEditModeRef.current) {
+                    const active =
+                        merged.find((d) => d.id === activeDashboardId) ||
+                        (activeDashboardId === 'default' ? merged.find((d) => d.is_default) : undefined);
+                    if (active && Array.isArray(active.widgets)) {
+                        setWidgets(cloneWidgets(upgradeLegacyDefaultWidgets(active.widgets, active.id, active.is_default)));
+                        setActiveDashboardId(active.id);
+                    }
+                }
+            } catch (err) {
+                console.warn('Could not load CustomDashboards from Supabase, using local cache:', err);
+            }
+        };
+        loadDashboards();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem(ACTIVE_DASHBOARD_STORAGE_KEY, activeDashboardId);
+        } catch {
+            // Ignore storage errors
+        }
+    }, [activeDashboardId]);
+
+    const showFeedback = (type: 'success' | 'warning', text: string) => {
+        setSaveFeedback({ type, text });
+        setTimeout(() => {
+            setSaveFeedback((prev) => (prev?.text === text ? null : prev));
+        }, 4500);
     };
 
-    return (
-        <div className="p-6 space-y-6 bg-gray-50 dark:bg-gray-900 min-h-screen text-gray-900 dark:text-white font-sans">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold">
-                        Welcome back, <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-purple-600">{(currentUser?.name || 'User').split(' ')[0]}</span>!
-                    </h1>
-                    <p className="text-gray-500 dark:text-gray-400 text-sm">Here's what's happening with your deals today.</p>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-sm font-medium transition-colors border border-gray-200 dark:border-gray-700">
-                        <Filter size={16} />
-                        Filter
-                    </button>
-                    <button onClick={() => { onAddDeal(); navigate('/pipeline'); }} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-lg text-sm font-medium transition-colors shadow-lg shadow-blue-900/20">
-                        <Plus size={16} />
-                        Add Deal
-                    </button>
-                </div>
-            </div>
+    const getDashboardTabName = (dashboardId: string): string => {
+        const found =
+            savedDashboards.find((d) => d.id === dashboardId) ||
+            (dashboardId === 'default' ? savedDashboards.find((d) => d.is_default) : undefined);
+        if (found) {
+            return found.is_default && (!found.name || found.name === 'Default Dashboard')
+                ? 'Acquisitions Dashboard'
+                : found.name;
+        }
+        return 'Acquisitions Dashboard';
+    };
 
-            {/* Metrics Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Left Group: First 3 Cards */}
-                <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {/* Total Deals */}
-                    <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-blue-500/50 transition-all">
+    const handleSelectDashboard = (dashboardId: string) => {
+        setPreEditSnapshot(null);
+        setPreEditDashboardName(null);
+        setEditingDashboardName('');
+        setIsRenamingTab(false);
+        setIsAddWidgetDrawerOpen(false);
+        setIsEditMode(false);
+        setActiveDashboardId(dashboardId);
+        if (dashboardId === 'default') {
+            const defaultSaved = savedDashboards.find((d) => d.is_default);
+            setWidgets(
+                defaultSaved
+                    ? cloneWidgets(upgradeLegacyDefaultWidgets(defaultSaved.widgets, defaultSaved.id, defaultSaved.is_default))
+                    : getDefaultDashboardWidgets()
+            );
+            return;
+        }
+        const target = savedDashboards.find((d) => d.id === dashboardId);
+        if (target && Array.isArray(target.widgets)) {
+            setWidgets(cloneWidgets(upgradeLegacyDefaultWidgets(target.widgets, target.id, target.is_default)));
+        }
+    };
+
+    const handleEnterEditMode = () => {
+        const currentName = getDashboardTabName(activeDashboardId);
+        setPreEditSnapshot(cloneWidgets(widgets));
+        setPreEditDashboardName(currentName);
+        setEditingDashboardName(currentName);
+        setIsRenamingTab(false);
+        setIsEditMode(true);
+    };
+
+    const handleCancelEditMode = () => {
+        if (preEditSnapshot) {
+            setWidgets(cloneWidgets(preEditSnapshot));
+        }
+        setPreEditSnapshot(null);
+        setPreEditDashboardName(null);
+        setEditingDashboardName('');
+        setIsRenamingTab(false);
+        setIsAddWidgetDrawerOpen(false);
+        setIsEditMode(false);
+    };
+
+    const handleResetToDefaultLayout = () => {
+        setWidgets(getDefaultDashboardWidgets());
+    };
+
+    const handleUpdateWidget = (id: string, patch: Partial<DashboardWidgetItem>) => {
+        setWidgets((prev) => prev.map((w) => (w.id === id ? { ...w, ...patch } : w)));
+    };
+
+    const handleBringToFront = (id: string) => {
+        setWidgets((prev) => {
+            const maxZ = prev.reduce((max, w) => Math.max(max, w.zIndex || 1), 1);
+            const target = prev.find((w) => w.id === id);
+            if (!target || target.zIndex === maxZ) return prev;
+            return prev.map((w) => (w.id === id ? { ...w, zIndex: maxZ + 1 } : w));
+        });
+    };
+
+    const handleRemoveWidget = (id: string) => {
+        setWidgets((prev) => prev.filter((w) => w.id !== id));
+    };
+
+    const handleAddWidget = (meta: DashboardWidgetMeta) => {
+        setWidgets((prev) => {
+            const maxZ = prev.reduce((max, w) => Math.max(max, w.zIndex || 1), 1);
+            const stagger = (prev.length % 6) * 24;
+            const scrollOffset = typeof window !== 'undefined' && window.scrollY > 140 ? Math.round(window.scrollY - 120) : 24;
+            const newItem: DashboardWidgetItem = {
+                id: `w-${meta.type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                widgetType: meta.type,
+                x: 24 + stagger,
+                y: Math.max(0, scrollOffset + stagger),
+                width: meta.defaultWidth,
+                height: meta.defaultHeight,
+                zIndex: maxZ + 1,
+            };
+            return [...prev, newItem];
+        });
+    };
+
+    const persistDashboardRecord = async (record: CustomDashboard): Promise<{ syncedToSupabase: boolean }> => {
+        const updatedList = (() => {
+            const exists = savedDashboards.some((d) => d.id === record.id);
+            if (exists) {
+                return savedDashboards.map((d) => (d.id === record.id ? record : d));
+            }
+            return [...savedDashboards, record];
+        })();
+        setSavedDashboards(updatedList);
+        writeLocalDashboards(updatedList);
+        setActiveDashboardId(record.id);
+
+        try {
+            const saved = await api.save(record, 'CustomDashboards');
+            if (saved && saved.id) {
+                const syncedList = updatedList.map((d) => (d.id === record.id ? { ...record, ...saved } : d));
+                setSavedDashboards(syncedList);
+                writeLocalDashboards(syncedList);
+            }
+            return { syncedToSupabase: true };
+        } catch (err) {
+            console.warn('Supabase CustomDashboards save failed; saved locally:', err);
+            return { syncedToSupabase: false };
+        }
+    };
+
+    const handleSaveCurrentDashboard = async () => {
+        setIsSavingDashboard(true);
+        const now = new Date().toISOString();
+        const existing =
+            savedDashboards.find((d) => d.id === activeDashboardId) ||
+            (activeDashboardId === 'default' ? savedDashboards.find((d) => d.is_default) : undefined);
+
+        const resolvedName =
+            editingDashboardName.trim() ||
+            preEditDashboardName ||
+            (existing
+                ? existing.is_default && (!existing.name || existing.name === 'Default Dashboard')
+                    ? 'Acquisitions Dashboard'
+                    : existing.name
+                : 'Acquisitions Dashboard');
+
+        const record: CustomDashboard = existing
+            ? {
+                  ...existing,
+                  name: resolvedName,
+                  widgets: cloneWidgets(widgets),
+                  updatedAt: now,
+              }
+            : {
+                  id: generateId(),
+                  name: resolvedName,
+                  user_id: currentUser?.id || null,
+                  user_name: currentUser?.name || null,
+                  widgets: cloneWidgets(widgets),
+                  is_default: true,
+                  createdAt: now,
+                  updatedAt: now,
+              };
+
+        markWelcomeMigratedId(record.id);
+        const { syncedToSupabase } = await persistDashboardRecord(record);
+        setIsSavingDashboard(false);
+        setPreEditSnapshot(null);
+        setPreEditDashboardName(null);
+        setEditingDashboardName('');
+        setIsRenamingTab(false);
+        setIsAddWidgetDrawerOpen(false);
+        setIsEditMode(false);
+
+        if (syncedToSupabase) {
+            showFeedback('success', `Saved "${record.name}".`);
+        } else {
+            showFeedback('warning', `Saved "${record.name}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+        }
+    };
+
+    const handleOpenSaveAsModal = () => {
+        const currentName = editingDashboardName.trim() || getDashboardTabName(activeDashboardId);
+        setSaveAsName(`${currentName} Copy`);
+        setIsSaveAsModalOpen(true);
+    };
+
+    const handleConfirmSaveAs = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmedName = saveAsName.trim();
+        if (!trimmedName) return;
+
+        setIsSavingDashboard(true);
+        const now = new Date().toISOString();
+        const newRecord: CustomDashboard = {
+            id: generateId(),
+            name: trimmedName,
+            user_id: currentUser?.id || null,
+            user_name: currentUser?.name || null,
+            widgets: cloneWidgets(widgets),
+            is_default: false,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        const { syncedToSupabase } = await persistDashboardRecord(newRecord);
+        setIsSavingDashboard(false);
+        setIsSaveAsModalOpen(false);
+        setSaveAsName('');
+        setPreEditSnapshot(null);
+        setPreEditDashboardName(null);
+        setEditingDashboardName('');
+        setIsRenamingTab(false);
+        setIsAddWidgetDrawerOpen(false);
+        setIsEditMode(false);
+
+        if (syncedToSupabase) {
+            showFeedback('success', `Saved custom dashboard "${trimmedName}".`);
+        } else {
+            showFeedback('warning', `Saved "${trimmedName}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+        }
+    };
+
+    const handleOpenAddDashboardModal = () => {
+        const customCount = savedDashboards.filter((d) => !d.is_default).length;
+        setNewDashboardName(`Custom Dashboard ${customCount + 1}`);
+        setIsAddDashboardModalOpen(true);
+    };
+
+    const handleCreateBlankDashboard = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmedName = newDashboardName.trim();
+        if (!trimmedName) return;
+
+        setIsSavingDashboard(true);
+        const now = new Date().toISOString();
+        const blankRecord: CustomDashboard = {
+            id: generateId(),
+            name: trimmedName,
+            user_id: currentUser?.id || null,
+            user_name: currentUser?.name || null,
+            widgets: [],
+            is_default: false,
+            createdAt: now,
+            updatedAt: now,
+        };
+
+        setWidgets([]);
+        const { syncedToSupabase } = await persistDashboardRecord(blankRecord);
+        setIsSavingDashboard(false);
+        setIsAddDashboardModalOpen(false);
+        setNewDashboardName('');
+        setPreEditSnapshot([]);
+        setPreEditDashboardName(trimmedName);
+        setEditingDashboardName(trimmedName);
+        setIsRenamingTab(false);
+        setIsEditMode(true);
+
+        if (syncedToSupabase) {
+            showFeedback('success', `Created blank dashboard "${trimmedName}". Add widgets to customize it.`);
+        } else {
+            showFeedback('warning', `Created "${trimmedName}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+        }
+    };
+
+    const dashboardTabs = useMemo(() => {
+        const defaultEntry = savedDashboards.find((d) => d.is_default);
+        const customEntries = savedDashboards
+            .filter((d) => !d.is_default)
+            .sort((a, b) => {
+                const ta = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                const tb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                return ta - tb;
+            });
+
+        const tabs: Array<{ id: string; name: string; isDefault: boolean }> = [];
+        if (defaultEntry) {
+            const resolvedDefaultName =
+                !defaultEntry.name || defaultEntry.name === 'Default Dashboard'
+                    ? 'Acquisitions Dashboard'
+                    : defaultEntry.name;
+            tabs.push({
+                id: defaultEntry.id,
+                name: resolvedDefaultName,
+                isDefault: true,
+            });
+        } else {
+            tabs.push({
+                id: 'default',
+                name: 'Acquisitions Dashboard',
+                isDefault: true,
+            });
+        }
+        customEntries.forEach((d) => {
+            tabs.push({
+                id: d.id,
+                name: d.name,
+                isDefault: false,
+            });
+        });
+        return tabs;
+    }, [savedDashboards]);
+
+    const scaleX = useMemo(() => {
+        const effectiveWidth = Math.max(containerWidth, MIN_RESPONSIVE_CANVAS_WIDTH);
+        return effectiveWidth / CANONICAL_CANVAS_WIDTH;
+    }, [containerWidth]);
+
+    const canvasBounds = useMemo(() => {
+        let maxRightCanonical = CANONICAL_CANVAS_WIDTH;
+        let maxBottom = 900;
+        for (const w of widgets) {
+            maxRightCanonical = Math.max(maxRightCanonical, w.x + w.width);
+            maxBottom = Math.max(maxBottom, w.y + w.height + 72);
+        }
+        const renderedWidth =
+            maxRightCanonical <= CANONICAL_CANVAS_WIDTH
+                ? Math.max(containerWidth, MIN_RESPONSIVE_CANVAS_WIDTH)
+                : Math.ceil(maxRightCanonical * scaleX) + 48;
+        return { width: renderedWidth, height: maxBottom };
+    }, [widgets, containerWidth, scaleX]);
+
+    const renderWidgetContent = (widgetType: DashboardWidgetType) => {
+        switch (widgetType) {
+            case 'welcome-greeting':
+                return (
+                    <div className="h-full w-full flex flex-col justify-center px-1 overflow-hidden">
+                        <h1 className="text-2xl font-bold truncate">
+                            Welcome back, <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 to-purple-600">{(currentUser?.name || 'User').split(' ')[0]}</span>!
+                        </h1>
+                        <p className="text-gray-500 dark:text-gray-400 text-sm truncate">
+                            Here&apos;s what&apos;s happening with your deals today.
+                        </p>
+                    </div>
+                );
+
+            case 'total-deals':
+                return (
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-blue-500/50 transition-all flex flex-col justify-center">
                         <div className="absolute inset-0 z-0 opacity-20 transition-opacity group-hover:opacity-30">
                             <img src={DEFAULT_THEME_IMAGES.totalDeals} alt="bg" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-br from-white dark:from-gray-900 via-white dark:via-gray-900/80 to-transparent"></div>
@@ -577,13 +1074,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 </div>
                                 <span className="text-gray-500 dark:text-gray-400 font-medium">Total Deals</span>
                             </div>
-                            <div className="text-4xl font-bold text-gray-900 dark:text-white mb-2">{kpis.totalDeals}</div>
+                            <div className="text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white mb-2 truncate">{kpis.totalDeals}</div>
                             {renderTrend(kpis.totalTrend)}
                         </div>
                     </div>
+                );
 
-                    {/* Under Contract */}
-                    <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-emerald-500/50 transition-all">
+            case 'under-contract':
+                return (
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-emerald-500/50 transition-all flex flex-col justify-center">
                         <div className="absolute inset-0 z-0 opacity-20 transition-opacity group-hover:opacity-30">
                             <img src={DEFAULT_THEME_IMAGES.underContract} alt="bg" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-br from-white dark:from-gray-900 via-white dark:via-gray-900/80 to-transparent"></div>
@@ -595,13 +1094,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 </div>
                                 <span className="text-gray-500 dark:text-gray-400 font-medium">Under Contract</span>
                             </div>
-                            <div className="text-4xl font-bold text-gray-900 dark:text-white mb-2">{kpis.underContract}</div>
+                            <div className="text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white mb-2 truncate">{kpis.underContract}</div>
                             {renderTrend(kpis.ucTrend)}
                         </div>
                     </div>
+                );
 
-                    {/* Potential Revenue */}
-                    <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-amber-500/50 transition-all">
+            case 'potential-revenue':
+                return (
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-amber-500/50 transition-all flex flex-col justify-center">
                         <div className="absolute inset-0 z-0 opacity-20 transition-opacity group-hover:opacity-30">
                             <img src={DEFAULT_THEME_IMAGES.potentialRevenue} alt="bg" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-br from-white dark:from-gray-900 via-white dark:via-gray-900/80 to-transparent"></div>
@@ -613,15 +1114,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 </div>
                                 <span className="text-gray-500 dark:text-gray-400 font-medium">Potential Revenue</span>
                             </div>
-                            <div className="text-4xl font-bold text-gray-900 dark:text-white mb-2">{formatCurrency(kpis.potentialRevenue)}</div>
+                            <div className="text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white mb-2 truncate">{formatCurrency(kpis.potentialRevenue)}</div>
                             {renderTrend(kpis.revenueTrend, true)}
                         </div>
                     </div>
-                </div>
+                );
 
-                {/* Right Group: Closed Deals */}
-                <div className="lg:col-span-1">
-                    <div className="relative h-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-purple-500/50 transition-all">
+            case 'closed-deals':
+                return (
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-xl group hover:border-purple-500/50 transition-all">
                         <div className="absolute inset-0 z-0 opacity-20 transition-opacity group-hover:opacity-30">
                             <img src={DEFAULT_THEME_IMAGES.closedDeals} alt="bg" className="w-full h-full object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-br from-white dark:from-gray-900 via-white dark:via-gray-900/80 to-transparent"></div>
@@ -633,415 +1134,860 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 </div>
                                 <span className="text-gray-500 dark:text-gray-400 font-medium">Closed Deals</span>
                             </div>
-                            <div className="text-4xl font-bold text-gray-900 dark:text-white mb-2">{kpis.closedDeals}</div>
+                            <div className="text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white mb-2 truncate">{kpis.closedDeals}</div>
                             {renderTrend(kpis.closedTrend)}
                         </div>
                     </div>
-                </div>
+                );
+
+            case 'deals-overview':
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between mb-4 shrink-0">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900 dark:text-white">Deals Overview</h3>
+                                <p className="text-sm text-gray-500 dark:text-gray-400">{kpis.totalDeals} Total Deals</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button className="px-3 py-1 text-xs font-medium bg-blue-600 text-white rounded-lg">Last 14 Days</button>
+                            </div>
+                        </div>
+                        <div className="flex-1 min-h-[110px] w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <LineChart data={chartData}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
+                                    <XAxis dataKey="name" stroke="#9ca3af" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} interval={1} />
+                                    <YAxis stroke="#9ca3af" tick={{ fontSize: 10 }} tickLine={false} axisLine={false} />
+                                    <Tooltip
+                                        contentStyle={{ backgroundColor: '#1f2937', borderColor: '#374151', borderRadius: '0.5rem', fontSize: '12px' }}
+                                        itemStyle={{ color: '#e5e7eb' }}
+                                    />
+                                    <Line type="monotone" dataKey="Potential" name="Potential" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                                    <Line type="monotone" dataKey="UnderContract" name="Under Contract" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                                    <Line type="monotone" dataKey="Closed" name="Closed" stroke="#a855f7" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                                    <Line type="monotone" dataKey="Declined" name="Declined" stroke="#a855f7" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+                                </LineChart>
+                            </ResponsiveContainer>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-4 mt-3 text-xs font-medium shrink-0">
+                            <div className="flex items-center gap-2">
+                                <div className="w-2 h-2 rounded-full bg-blue-500"></div>
+                                <span className="text-gray-600 dark:text-gray-300">Potential Deals</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
+                                <span className="text-gray-600 dark:text-gray-300">Under Contract</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <div className="w-2 h-2 rounded-full bg-teal-500"></div>
+                                <span className="text-gray-600 dark:text-gray-300">Closed</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <div className="w-2 h-2 rounded-full bg-purple-500"></div>
+                                <span className="text-gray-600 dark:text-gray-300">Declined</span>
+                            </div>
+                            <div className="flex items-center gap-2 ml-auto">
+                                <div className="w-2 h-2 rounded-full bg-purple-400"></div>
+                                <span className="text-gray-600 dark:text-gray-300">16</span>
+                            </div>
+                        </div>
+                    </div>
+                );
+
+            case 'upcoming-tasks':
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between mb-4 shrink-0">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Upcoming Tasks</h3>
+                            <button
+                                onClick={() => navigate('/calendar')}
+                                className="flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300"
+                            >
+                                <Plus size={14} /> Add
+                            </button>
+                        </div>
+                        <div className="flex-1 min-h-0 space-y-3 overflow-y-auto pr-2 custom-scrollbar">
+                            {upcomingTasks.length > 0 ? (
+                                upcomingTasks.map((task) => (
+                                    <div
+                                        key={`${task.type}-${task.id}`}
+                                        onClick={() => navigate('/calendar')}
+                                        className="flex items-start gap-3 p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors group cursor-pointer border border-transparent hover:border-gray-300 dark:hover:border-gray-600"
+                                    >
+                                        <div
+                                            className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                                                task.type === 'agent' ? 'bg-blue-500' : 'bg-purple-500'
+                                            }`}
+                                        />
+                                        <div>
+                                            <p className="text-xs font-medium text-gray-700 dark:text-gray-200 group-hover:text-gray-900 dark:text-white transition-colors line-clamp-1">
+                                                {task.title}
+                                            </p>
+                                            <p className="text-[10px] text-gray-500">{task.timeDisplay}</p>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="flex flex-col items-center justify-center h-full text-gray-500 text-xs italic">
+                                    <CheckCircle size={16} className="mb-1 opacity-50" />
+                                    No upcoming tasks
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+
+            case 'pipeline-deals-added':
+                return (
+                    <div className="h-full w-full bg-[#00D4FF] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Pipeline Deals Added</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={dealsAddedTimeframe}
+                                onChange={(e) => setDealsAddedTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{dealsAddedCount}</div>
+                    </div>
+                );
+
+            case 'total-lois-sent':
+                return (
+                    <div className="h-full w-full bg-[#10B981] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Total LOI Emails Sent</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={totalLoisTimeframe}
+                                onChange={(e) => setTotalLoisTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{totalLoisSent}</div>
+                    </div>
+                );
+
+            case 'loi-sent-by-user':
+                return (
+                    <div className="h-full w-full bg-[#A855F7] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">LOI Emails Sent by User</h3>
+                            <div className="flex flex-col gap-2 items-end">
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={selectedUserForLoi}
+                                    onChange={(e) => setSelectedUserForLoi(e.target.value)}
+                                >
+                                    <option value="All" className="text-gray-900">All Users</option>
+                                    {Object.keys(loiSentByUser).map((user) => (
+                                        <option key={user} value={user} className="text-gray-900">{user}</option>
+                                    ))}
+                                </select>
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={userLoisTimeframe}
+                                    onChange={(e) => setUserLoisTimeframe(e.target.value as any)}
+                                >
+                                    <option value="today" className="text-gray-900">Today</option>
+                                    <option value="week" className="text-gray-900">This Week</option>
+                                    <option value="month" className="text-gray-900">This Month</option>
+                                    <option value="year" className="text-gray-900">This Year</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="text-3xl font-bold text-white mt-auto">
+                            {selectedUserForLoi === 'All'
+                                ? Object.values(loiSentByUser).reduce((a: number, b: number) => a + b, 0)
+                                : loiSentByUser[selectedUserForLoi] || 0}
+                        </div>
+                    </div>
+                );
+
+            case 'total-agent-texts':
+                return (
+                    <div className="h-full w-full bg-[#DB2777] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Total Agent Text Messages Sent</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={totalAgentTextsTimeframe}
+                                onChange={(e) => setTotalAgentTextsTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{totalAgentTextsSent}</div>
+                    </div>
+                );
+
+            case 'agent-texts-by-user':
+                return (
+                    <div className="h-full w-full bg-[#4F46E5] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Agent Text Messages Sent By User</h3>
+                            <div className="flex flex-col gap-2 items-end">
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={selectedUserForAgentTexts}
+                                    onChange={(e) => setSelectedUserForAgentTexts(e.target.value)}
+                                >
+                                    <option value="All" className="text-gray-900">All Users</option>
+                                    {Object.keys(agentTextsSentByUser).map((user) => (
+                                        <option key={user} value={user} className="text-gray-900">{user}</option>
+                                    ))}
+                                </select>
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={userAgentTextsTimeframe}
+                                    onChange={(e) => setUserAgentTextsTimeframe(e.target.value as any)}
+                                >
+                                    <option value="today" className="text-gray-900">Today</option>
+                                    <option value="week" className="text-gray-900">This Week</option>
+                                    <option value="month" className="text-gray-900">This Month</option>
+                                    <option value="year" className="text-gray-900">This Year</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="text-3xl font-bold text-white mt-auto">
+                            {selectedUserForAgentTexts === 'All'
+                                ? Object.values(agentTextsSentByUser).reduce((a: number, b: number) => a + b, 0)
+                                : agentTextsSentByUser[selectedUserForAgentTexts] || 0}
+                        </div>
+                    </div>
+                );
+
+            case 'agent-conversations':
+                return (
+                    <div className="h-full w-full bg-[#EA580C] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Agent Conversations</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={agentConvosTimeframe}
+                                onChange={(e) => setAgentConvosTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{agentConversationsCount}</div>
+                    </div>
+                );
+
+            case 'total-owner-texts':
+                return (
+                    <div className="h-full w-full bg-[#0284C7] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Total Owner Text Messages Sent</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={totalOwnerTextsTimeframe}
+                                onChange={(e) => setTotalOwnerTextsTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{totalOwnerTextsSent}</div>
+                    </div>
+                );
+
+            case 'owner-texts-by-user':
+                return (
+                    <div className="h-full w-full bg-[#7C3AED] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Owner Text Messages Sent by User</h3>
+                            <div className="flex flex-col gap-2 items-end">
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={selectedUserForOwnerTexts}
+                                    onChange={(e) => setSelectedUserForOwnerTexts(e.target.value)}
+                                >
+                                    <option value="All" className="text-gray-900">All Users</option>
+                                    {Object.keys(ownerTextsSentByUser).map((user) => (
+                                        <option key={user} value={user} className="text-gray-900">{user}</option>
+                                    ))}
+                                </select>
+                                <select
+                                    className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                    value={userOwnerTextsTimeframe}
+                                    onChange={(e) => setUserOwnerTextsTimeframe(e.target.value as any)}
+                                >
+                                    <option value="today" className="text-gray-900">Today</option>
+                                    <option value="week" className="text-gray-900">This Week</option>
+                                    <option value="month" className="text-gray-900">This Month</option>
+                                    <option value="year" className="text-gray-900">This Year</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div className="text-3xl font-bold text-white mt-auto">
+                            {selectedUserForOwnerTexts === 'All'
+                                ? Object.values(ownerTextsSentByUser).reduce((a: number, b: number) => a + b, 0)
+                                : ownerTextsSentByUser[selectedUserForOwnerTexts] || 0}
+                        </div>
+                    </div>
+                );
+
+            case 'owner-conversations':
+                return (
+                    <div className="h-full w-full bg-[#0D9488] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Owner Conversations</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={ownerConvosTimeframe}
+                                onChange={(e) => setOwnerConvosTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{ownerConversationsCount}</div>
+                    </div>
+                );
+
+            case 'listings-removed':
+                return (
+                    <div className="h-full w-full bg-[#F59E0B] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Listings Removed</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={listingsRemovedTimeframe}
+                                onChange={(e) => setListingsRemovedTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{listingsRemovedCount}</div>
+                    </div>
+                );
+
+            case 'offers-declined':
+                return (
+                    <div className="h-full w-full bg-[#FB7185] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Offers Declined</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={offersDeclinedTimeframe}
+                                onChange={(e) => setOffersDeclinedTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{offersDeclinedCount}</div>
+                    </div>
+                );
+
+            case 'deal-canceled':
+                return (
+                    <div className="h-full w-full bg-[#EF4444] rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between mb-2">
+                            <h3 className="text-sm font-bold text-white/90">Deal Canceled</h3>
+                            <select
+                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
+                                value={dealCanceledTimeframe}
+                                onChange={(e) => setDealCanceledTimeframe(e.target.value as any)}
+                            >
+                                <option value="today" className="text-gray-900">Today</option>
+                                <option value="week" className="text-gray-900">This Week</option>
+                                <option value="month" className="text-gray-900">This Month</option>
+                                <option value="year" className="text-gray-900">This Year</option>
+                            </select>
+                        </div>
+                        <div className="text-3xl font-bold text-white">{dealCanceledCount}</div>
+                    </div>
+                );
+
+            case 'recent-deals':
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between mb-4 shrink-0">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Recent Deals</h3>
+                            <button onClick={() => navigate('/pipeline')} className="text-sm text-blue-400 hover:text-blue-300 hover:underline">
+                                View Pipeline
+                            </button>
+                        </div>
+                        <div className="flex-1 min-h-0 flex gap-4 overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-gray-700 scrollbar-track-transparent items-start">
+                            {recentDeals.slice(0, 10).map((deal, idx) => (
+                                <div key={deal.id ? `${deal.id}-${idx}` : idx} className="min-w-[260px] w-[260px] shrink-0">
+                                    <RecentDealCard deal={deal} onClick={onEdit} />
+                                </div>
+                            ))}
+                            {recentDeals.length === 0 && (
+                                <div className="w-full py-12 text-center text-gray-500">
+                                    No recent deals found.
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+
+            case 'activity-feed':
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between mb-4 shrink-0">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Activity Feed</h3>
+                            <MoreHorizontal size={16} className="text-gray-500 dark:text-gray-400 cursor-pointer hover:text-gray-900 dark:text-white" />
+                        </div>
+                        <div className="flex-1 min-h-0 space-y-6 overflow-y-auto custom-scrollbar pr-2">
+                            {activities.length > 0 ? (
+                                activities.map((activity) => (
+                                    <div key={activity.id} className="relative pl-6 border-l border-gray-200 dark:border-gray-700 last:border-0 pb-6 last:pb-0">
+                                        <div className="absolute -left-1.5 top-0 w-3 h-3 rounded-full bg-gray-200 dark:bg-gray-600 border-2 border-white dark:border-gray-800 ring-2 ring-white dark:ring-gray-800 group-hover:bg-blue-500 transition-colors"></div>
+                                        <div className="flex items-start gap-3">
+                                            <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0 text-xs font-bold text-gray-600 dark:text-gray-300">
+                                                {activity.user_name ? activity.user_name.split(' ').map((n) => n[0]).join('') : 'U'}
+                                            </div>
+                                            <div>
+                                                <p className="text-sm text-gray-600 dark:text-gray-300">
+                                                    <span className="font-bold text-gray-900 dark:text-white">{activity.user_name}</span> {activity.description}
+                                                </p>
+                                                <p className="text-xs text-gray-500 mt-1">{timeAgo(activity.created_at)}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="text-center text-gray-500 py-8 text-sm">
+                                    No recent activity
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+        }
+    };
+
+    const renderTrend = (trend: number, isCurrency = false) => {
+        const isPositive = trend >= 0;
+        const Icon = isPositive ? TrendingUp : TrendingDown;
+        const colorClass = isPositive ? 'text-green-400' : 'text-red-400';
+
+        const formattedTrend = isCurrency
+            ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Math.abs(trend))
+            : Math.abs(trend).toString();
+
+        return (
+            <div className={`flex items-center gap-1 text-sm ${colorClass}`}>
+                <Icon size={14} />
+                <span>{isPositive ? '+' : '-'}{formattedTrend}</span>
+                <span className="text-gray-500 text-xs ml-1">vs last 7 days</span>
             </div>
+        );
+    };
 
-            {/* Middle Row: Charts & Tasks */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Deals Overview Chart */}
-                <div className="lg:col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-6">
-                        <div>
-                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">Deals Overview</h3>
-                            <p className="text-sm text-gray-500 dark:text-gray-400">{kpis.totalDeals} Total Deals</p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <button className="px-3 py-1 text-xs font-medium bg-blue-600 text-gray-900 dark:text-white rounded-lg">Last 14 Days</button>
-                        </div>
-                    </div>
-                    {/* Compact Height: 120px */}
-                    <div className="h-[120px] w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <LineChart data={chartData}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#374151" vertical={false} />
-                                <XAxis dataKey="name" stroke="#9ca3af" tick={{fontSize: 10}} tickLine={false} axisLine={false} interval={1} />
-                                <YAxis stroke="#9ca3af" tick={{fontSize: 10}} tickLine={false} axisLine={false} />
-                                <Tooltip 
-                                    contentStyle={{ backgroundColor: '#1f2937', borderColor: '#374151', borderRadius: '0.5rem', fontSize: '12px' }}
-                                    itemStyle={{ color: '#e5e7eb' }}
-                                />
-                                <Line type="monotone" dataKey="Potential" name="Potential" stroke="#3b82f6" strokeWidth={2} dot={false} activeDot={{r: 4}} />
-                                <Line type="monotone" dataKey="UnderContract" name="Under Contract" stroke="#10b981" strokeWidth={2} dot={false} activeDot={{r: 4}} />
-                                <Line type="monotone" dataKey="Closed" name="Closed" stroke="#a855f7" strokeWidth={2} dot={false} activeDot={{r: 4}} />
-                                <Line type="monotone" dataKey="Declined" name="Declined" stroke="#a855f7" strokeWidth={2} dot={false} activeDot={{r: 4}} />
-                            </LineChart>
-                        </ResponsiveContainer>
-                    </div>
-                    {/* Chart Legend */}
-                    <div className="flex flex-wrap items-center gap-4 mt-4 text-xs font-medium">
-                        <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-blue-500"></div>
-                            <span className="text-gray-600 dark:text-gray-300">Potential Deals</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-emerald-500"></div>
-                            <span className="text-gray-600 dark:text-gray-300">Under Contract</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-teal-500"></div>
-                            <span className="text-gray-600 dark:text-gray-300">Closed</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <div className="w-2 h-2 rounded-full bg-purple-500"></div>
-                            <span className="text-gray-600 dark:text-gray-300">Declined</span>
-                        </div>
-                        <div className="flex items-center gap-2 ml-auto">
-                            <div className="w-2 h-2 rounded-full bg-purple-400"></div>
-                            <span className="text-gray-600 dark:text-gray-300">16</span>
-                        </div>
-                    </div>
-                </div>
+    return (
+        <div className="bg-gray-50 dark:bg-gray-900 min-h-screen text-gray-900 dark:text-white font-sans">
+            {/* Dashboard Navigation Bar */}
+            <div className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700/80 px-6 pt-2.5 sticky top-0 z-30 transition-colors duration-200">
+                <div className="flex items-end justify-between gap-4">
+                    <div className="flex items-center overflow-x-auto gap-4 md:gap-5 no-scrollbar min-w-0 flex-1">
+                        {dashboardTabs.map((tab) => {
+                            const isActive = activeDashboardId === tab.id;
+                            const displayName =
+                                isEditMode && isActive && editingDashboardName.trim()
+                                    ? editingDashboardName
+                                    : tab.name;
 
-                {/* Upcoming Tasks */}
-                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col">
-                    <div className="flex items-center justify-between mb-4">
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">Upcoming Tasks</h3>
-                        <button 
-                            onClick={() => navigate('/calendar')}
-                            className="flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300"
+                            if (isEditMode && isActive && isRenamingTab) {
+                                return (
+                                    <input
+                                        key={tab.id}
+                                        type="text"
+                                        autoFocus
+                                        value={editingDashboardName}
+                                        size={Math.max(10, editingDashboardName.length + 1)}
+                                        onChange={(e) => setEditingDashboardName(e.target.value)}
+                                        onBlur={() => {
+                                            if (!editingDashboardName.trim()) {
+                                                setEditingDashboardName(preEditDashboardName || tab.name);
+                                            }
+                                            setIsRenamingTab(false);
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                if (!editingDashboardName.trim()) {
+                                                    setEditingDashboardName(preEditDashboardName || tab.name);
+                                                }
+                                                setIsRenamingTab(false);
+                                            } else if (e.key === 'Escape') {
+                                                e.preventDefault();
+                                                setEditingDashboardName(preEditDashboardName || tab.name);
+                                                setIsRenamingTab(false);
+                                            }
+                                        }}
+                                        aria-label="Edit dashboard name"
+                                        className="bg-transparent pb-2.5 px-1 text-sm font-bold text-blue-600 dark:text-blue-400 border-b-2 border-blue-600 dark:border-blue-400 outline-none shrink-0"
+                                    />
+                                );
+                            }
+
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => {
+                                        if (isEditMode && isActive) {
+                                            setEditingDashboardName(editingDashboardName || tab.name);
+                                            setIsRenamingTab(true);
+                                        } else {
+                                            handleSelectDashboard(tab.id);
+                                        }
+                                    }}
+                                    title={isEditMode && isActive ? 'Click to rename dashboard' : tab.name}
+                                    className={`flex items-center gap-1.5 whitespace-nowrap pb-2.5 text-sm font-bold transition-all border-b-2 px-1 shrink-0 ${
+                                        isActive
+                                            ? 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400'
+                                            : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 border-transparent hover:border-gray-300 dark:hover:border-gray-600'
+                                    }`}
+                                >
+                                    <span>{displayName}</span>
+                                    {isEditMode && isActive && (
+                                        <Pencil size={12} className="opacity-75" />
+                                    )}
+                                </button>
+                            );
+                        })}
+
+                        <button
+                            type="button"
+                            onClick={handleOpenAddDashboardModal}
+                            title="Add Dashboard"
+                            aria-label="Add Dashboard"
+                            className="shrink-0 inline-flex items-center justify-center pb-2.5 px-1 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 border-b-2 border-transparent transition-colors"
                         >
-                            <Plus size={14} /> Add
+                            <PlusCircle size={16} />
                         </button>
                     </div>
-                    {/* Compact Height: 120px */}
-                    <div className="h-[120px] space-y-3 overflow-y-auto pr-2 custom-scrollbar">
-                        {upcomingTasks.length > 0 ? (
-                            upcomingTasks.map(task => (
-                                <div 
-                                    key={`${task.type}-${task.id}`} 
-                                    onClick={() => navigate('/calendar')}
-                                    className="flex items-start gap-3 p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700/50 transition-colors group cursor-pointer border border-transparent hover:border-gray-300 dark:hover:border-gray-600"
+
+                    <div className="shrink-0 flex flex-wrap items-center gap-2 pb-2">
+                        {!isEditMode ? (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleEnterEditMode}
+                                    title="Edit Dashboard"
+                                    aria-label="Edit Dashboard"
+                                    className="p-2 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition-colors border border-gray-200 dark:border-gray-700"
                                 >
-                                    <div className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
-                                        task.type === 'agent' ? 'bg-blue-500' : 'bg-purple-500'
-                                    }`} />
-                                    <div>
-                                        <p className="text-xs font-medium text-gray-700 dark:text-gray-200 group-hover:text-gray-900 dark:text-white transition-colors line-clamp-1">{task.title}</p>
-                                        <p className="text-[10px] text-gray-500">{task.timeDisplay}</p>
-                                    </div>
-                                </div>
-                            ))
+                                    <Pencil size={15} />
+                                </button>
+
+                                <button
+                                    onClick={() => {
+                                        onAddDeal();
+                                        navigate('/pipeline');
+                                    }}
+                                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors shadow-lg shadow-blue-900/20"
+                                >
+                                    <Plus size={15} />
+                                    Add Deal
+                                </button>
+                            </>
                         ) : (
-                            <div className="flex flex-col items-center justify-center h-full text-gray-500 text-xs italic">
-                                <CheckCircle size={16} className="mb-1 opacity-50" />
-                                No upcoming tasks
-                            </div>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsAddWidgetDrawerOpen(true)}
+                                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition-colors shadow-sm"
+                                >
+                                    <LayoutGrid size={15} />
+                                    Add Widget
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleOpenSaveAsModal}
+                                    disabled={isSavingDashboard}
+                                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-100 rounded-lg text-sm font-medium transition-colors border border-gray-300 dark:border-gray-600"
+                                >
+                                    <CopyPlus size={15} />
+                                    Save As
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleSaveCurrentDashboard}
+                                    disabled={isSavingDashboard}
+                                    className="flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-sm font-medium transition-colors shadow-sm"
+                                >
+                                    <Save size={15} />
+                                    {isSavingDashboard ? 'Saving...' : 'Save'}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleResetToDefaultLayout}
+                                    title="Reset widget positions to default"
+                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium transition-colors border border-gray-200 dark:border-gray-700"
+                                >
+                                    <RotateCcw size={14} />
+                                    Reset
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={handleCancelEditMode}
+                                    title="Cancel edits"
+                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-medium transition-colors border border-gray-200 dark:border-gray-700"
+                                >
+                                    <X size={14} />
+                                    Cancel
+                                </button>
+                            </>
                         )}
                     </div>
                 </div>
             </div>
 
-            {/* New KPI Cards Row */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {/* Pipeline Deals Added */}
-                <div className="bg-[#00D4FF] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Pipeline Deals Added</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={dealsAddedTimeframe}
-                            onChange={(e) => setDealsAddedTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{dealsAddedCount}</div>
+            <div className="p-6 space-y-6">
+            {isEditMode && (
+                <div className="px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/25 text-xs md:text-sm text-blue-700 dark:text-blue-300">
+                    <strong>Dashboard Edit Mode</strong> — drag any widget freely, resize from any edge or corner, click the dashboard name to rename, or remove widgets (including the Welcome Back greeting) with <strong>×</strong>.
                 </div>
-                {/* Total LOI Emails Sent */}
-                <div className="bg-[#10B981] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Total LOI Emails Sent</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={totalLoisTimeframe}
-                            onChange={(e) => setTotalLoisTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{totalLoisSent}</div>
+            )}
+
+            {saveFeedback && (
+                <div
+                    className={`px-4 py-2.5 rounded-xl text-sm font-medium border flex items-center justify-between ${
+                        saveFeedback.type === 'success'
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-300'
+                            : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    }`}
+                >
+                    <span>{saveFeedback.text}</span>
+                    <button
+                        type="button"
+                        onClick={() => setSaveFeedback(null)}
+                        className="ml-4 opacity-70 hover:opacity-100"
+                    >
+                        <X size={15} />
+                    </button>
                 </div>
-                {/* LOI Emails Sent by User */}
-                <div className="bg-[#A855F7] rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">LOI Emails Sent by User</h3>
-                        <div className="flex flex-col gap-2 items-end">
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={selectedUserForLoi}
-                                onChange={(e) => setSelectedUserForLoi(e.target.value)}
+            )}
+
+            {/* True Free-Form Canvas */}
+            <div ref={canvasContainerRef} className="w-full overflow-x-auto pb-6 custom-scrollbar">
+                <div
+                    className={`relative rounded-2xl transition-colors ${
+                        isEditMode ? 'border border-dashed border-blue-500/40 bg-white/40 dark:bg-gray-950/30' : ''
+                    }`}
+                    style={{
+                        width: `${canvasBounds.width}px`,
+                        height: `${canvasBounds.height}px`,
+                        minHeight: '900px',
+                        ...(isEditMode
+                            ? {
+                                  backgroundImage:
+                                      'radial-gradient(circle, rgba(148, 163, 184, 0.25) 1px, transparent 1px)',
+                                  backgroundSize: '20px 20px',
+                              }
+                            : {}),
+                    }}
+                >
+                    {widgets.map((widget) => {
+                        const meta = getWidgetMeta(widget.widgetType);
+                        return (
+                            <FreeFormWidgetFrame
+                                key={widget.id}
+                                item={widget}
+                                title={meta.title}
+                                minWidth={meta.minWidth}
+                                minHeight={meta.minHeight}
+                                scaleX={scaleX}
+                                isEditMode={isEditMode}
+                                onChange={handleUpdateWidget}
+                                onBringToFront={handleBringToFront}
+                                onRemove={handleRemoveWidget}
                             >
-                                <option value="All" className="text-gray-900">All Users</option>
-                                {Object.keys(loiSentByUser).map(user => (
-                                    <option key={user} value={user} className="text-gray-900">{user}</option>
-                                ))}
-                            </select>
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={userLoisTimeframe}
-                                onChange={(e) => setUserLoisTimeframe(e.target.value as any)}
+                                {renderWidgetContent(widget.widgetType)}
+                            </FreeFormWidgetFrame>
+                        );
+                    })}
+
+                    {widgets.length === 0 && (
+                        <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 dark:text-gray-400">
+                            <p className="text-base font-medium mb-3">
+                                This dashboard is blank. Add widgets to customize your layout.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (!isEditMode) {
+                                        handleEnterEditMode();
+                                    }
+                                    setIsAddWidgetDrawerOpen(true);
+                                }}
+                                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-sm font-medium transition-colors shadow-sm"
                             >
-                                <option value="today" className="text-gray-900">Today</option>
-                                <option value="week" className="text-gray-900">This Week</option>
-                                <option value="month" className="text-gray-900">This Month</option>
-                                <option value="year" className="text-gray-900">This Year</option>
-                            </select>
+                                <LayoutGrid size={16} />
+                                Add Widget
+                            </button>
                         </div>
-                    </div>
-                    <div className="text-3xl font-bold text-white mt-auto">
-                        {selectedUserForLoi === 'All' ? Object.values(loiSentByUser).reduce((a: number, b: number) => a + b, 0) : (loiSentByUser[selectedUserForLoi] || 0)}
-                    </div>
-                </div>
-                {/* Total Agent Text Messages Sent */}
-                <div className="bg-[#DB2777] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Total Agent Text Messages Sent</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={totalAgentTextsTimeframe}
-                            onChange={(e) => setTotalAgentTextsTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{totalAgentTextsSent}</div>
-                </div>
-                {/* Agent Text Messages Sent By User */}
-                <div className="bg-[#4F46E5] rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Agent Text Messages Sent By User</h3>
-                        <div className="flex flex-col gap-2 items-end">
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={selectedUserForAgentTexts}
-                                onChange={(e) => setSelectedUserForAgentTexts(e.target.value)}
-                            >
-                                <option value="All" className="text-gray-900">All Users</option>
-                                {Object.keys(agentTextsSentByUser).map(user => (
-                                    <option key={user} value={user} className="text-gray-900">{user}</option>
-                                ))}
-                            </select>
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={userAgentTextsTimeframe}
-                                onChange={(e) => setUserAgentTextsTimeframe(e.target.value as any)}
-                            >
-                                <option value="today" className="text-gray-900">Today</option>
-                                <option value="week" className="text-gray-900">This Week</option>
-                                <option value="month" className="text-gray-900">This Month</option>
-                                <option value="year" className="text-gray-900">This Year</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="text-3xl font-bold text-white mt-auto">
-                        {selectedUserForAgentTexts === 'All' ? Object.values(agentTextsSentByUser).reduce((a: number, b: number) => a + b, 0) : (agentTextsSentByUser[selectedUserForAgentTexts] || 0)}
-                    </div>
-                </div>
-                {/* Agent Conversations */}
-                <div className="bg-[#EA580C] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Agent Conversations</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={agentConvosTimeframe}
-                            onChange={(e) => setAgentConvosTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{agentConversationsCount}</div>
-                </div>
-                {/* Total Owner Text Messages Sent */}
-                <div className="bg-[#0284C7] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Total Owner Text Messages Sent</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={totalOwnerTextsTimeframe}
-                            onChange={(e) => setTotalOwnerTextsTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{totalOwnerTextsSent}</div>
-                </div>
-                {/* Owner Text Messages Sent by User */}
-                <div className="bg-[#7C3AED] rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Owner Text Messages Sent by User</h3>
-                        <div className="flex flex-col gap-2 items-end">
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={selectedUserForOwnerTexts}
-                                onChange={(e) => setSelectedUserForOwnerTexts(e.target.value)}
-                            >
-                                <option value="All" className="text-gray-900">All Users</option>
-                                {Object.keys(ownerTextsSentByUser).map(user => (
-                                    <option key={user} value={user} className="text-gray-900">{user}</option>
-                                ))}
-                            </select>
-                            <select 
-                                className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                                value={userOwnerTextsTimeframe}
-                                onChange={(e) => setUserOwnerTextsTimeframe(e.target.value as any)}
-                            >
-                                <option value="today" className="text-gray-900">Today</option>
-                                <option value="week" className="text-gray-900">This Week</option>
-                                <option value="month" className="text-gray-900">This Month</option>
-                                <option value="year" className="text-gray-900">This Year</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div className="text-3xl font-bold text-white mt-auto">
-                        {selectedUserForOwnerTexts === 'All' ? Object.values(ownerTextsSentByUser).reduce((a: number, b: number) => a + b, 0) : (ownerTextsSentByUser[selectedUserForOwnerTexts] || 0)}
-                    </div>
-                </div>
-                {/* Owner Conversations */}
-                <div className="bg-[#0D9488] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Owner Conversations</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={ownerConvosTimeframe}
-                            onChange={(e) => setOwnerConvosTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{ownerConversationsCount}</div>
-                </div>
-                {/* Listings Removed */}
-                <div className="bg-[#F59E0B] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Listings Removed</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={listingsRemovedTimeframe}
-                            onChange={(e) => setListingsRemovedTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{listingsRemovedCount}</div>
-                </div>
-                {/* Offers Declined */}
-                <div className="bg-[#FB7185] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Offers Declined</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={offersDeclinedTimeframe}
-                            onChange={(e) => setOffersDeclinedTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{offersDeclinedCount}</div>
-                </div>
-                {/* Deal Canceled */}
-                <div className="bg-[#EF4444] rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-sm font-bold text-white/90">Deal Canceled</h3>
-                        <select 
-                            className="bg-white/20 border-none text-xs rounded-lg px-2 py-1 text-white outline-none cursor-pointer"
-                            value={dealCanceledTimeframe}
-                            onChange={(e) => setDealCanceledTimeframe(e.target.value as any)}
-                        >
-                            <option value="today" className="text-gray-900">Today</option>
-                            <option value="week" className="text-gray-900">This Week</option>
-                            <option value="month" className="text-gray-900">This Month</option>
-                            <option value="year" className="text-gray-900">This Year</option>
-                        </select>
-                    </div>
-                    <div className="text-3xl font-bold text-white">{dealCanceledCount}</div>
+                    )}
                 </div>
             </div>
 
-            {/* Bottom Row: Recent Deals & Activity */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Recent Deals */}
-                <div className="lg:col-span-2 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-6">
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">Recent Deals</h3>
-                        <button onClick={() => navigate('/pipeline')} className="text-sm text-blue-400 hover:text-blue-300 hover:underline">View Pipeline</button>
-                    </div>
-                    <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-gray-700 scrollbar-track-transparent">
-                        {recentDeals.slice(0, 10).map((deal, idx) => (
-                            <div key={deal.id ? `${deal.id}-${idx}` : idx} className="min-w-[260px] w-[260px] shrink-0">
-                                <RecentDealCard 
-                                    deal={deal} 
-                                    onClick={onEdit}
-                                />
-                            </div>
-                        ))}
-                        {recentDeals.length === 0 && (
-                            <div className="w-full py-12 text-center text-gray-500">
-                                No recent deals found.
-                            </div>
-                        )}
-                    </div>
-                </div>
+            {/* Right-Hand Add Widget Drawer */}
+            <AddWidgetDrawer
+                isOpen={isAddWidgetDrawerOpen}
+                onClose={() => setIsAddWidgetDrawerOpen(false)}
+                currentWidgets={widgets}
+                onAddWidget={handleAddWidget}
+            />
 
-                {/* Activity Feed */}
-                <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl">
-                    <div className="flex items-center justify-between mb-6">
-                        <h3 className="text-lg font-bold text-gray-900 dark:text-white">Activity Feed</h3>
-                        <MoreHorizontal size={16} className="text-gray-500 dark:text-gray-400 cursor-pointer hover:text-gray-900 dark:text-white" />
-                    </div>
-                    <div className="space-y-6 max-h-[400px] overflow-y-auto custom-scrollbar pr-2">
-                        {activities.length > 0 ? (
-                            activities.map((activity) => (
-                                <div key={activity.id} className="relative pl-6 border-l border-gray-200 dark:border-gray-700 last:border-0 pb-6 last:pb-0">
-                                    <div className="absolute -left-1.5 top-0 w-3 h-3 rounded-full bg-gray-200 dark:bg-gray-600 border-2 border-white dark:border-gray-800 ring-2 ring-white dark:ring-gray-800 group-hover:bg-blue-500 transition-colors"></div>
-                                    <div className="flex items-start gap-3">
-                                        <div className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 flex items-center justify-center shrink-0 text-xs font-bold text-gray-600 dark:text-gray-300">
-                                            {activity.user_name ? activity.user_name.split(' ').map(n => n[0]).join('') : 'U'}
-                                        </div>
-                                        <div>
-                                            <p className="text-sm text-gray-600 dark:text-gray-300">
-                                                <span className="font-bold text-gray-900 dark:text-white">{activity.user_name}</span> {activity.description}
-                                            </p>
-                                            <p className="text-xs text-gray-500 mt-1">{timeAgo(activity.created_at)}</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))
-                        ) : (
-                            <div className="text-center text-gray-500 py-8 text-sm">
-                                No recent activity
-                            </div>
-                        )}
-                    </div>
+            {/* Create Blank Dashboard Modal */}
+            {isAddDashboardModalOpen && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+                    <div
+                        onClick={() => !isSavingDashboard && setIsAddDashboardModalOpen(false)}
+                        className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+                    />
+                    <form
+                        onSubmit={handleCreateBlankDashboard}
+                        className="relative z-10 w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-2xl space-y-4"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                                Create Blank Dashboard
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setIsAddDashboardModalOpen(false)}
+                                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                                Dashboard Name
+                            </label>
+                            <input
+                                type="text"
+                                autoFocus
+                                required
+                                value={newDashboardName}
+                                onChange={(e) => setNewDashboardName(e.target.value)}
+                                placeholder="e.g. Dispo Overview"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+                                Starts with a blank canvas in Edit Mode so you can add and arrange any widgets freely.
+                            </p>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setIsAddDashboardModalOpen(false)}
+                                disabled={isSavingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={!newDashboardName.trim() || isSavingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors"
+                            >
+                                {isSavingDashboard ? 'Creating...' : 'Create Dashboard'}
+                            </button>
+                        </div>
+                    </form>
                 </div>
+            )}
+
+            {/* Save As Custom Dashboard Modal */}
+            {isSaveAsModalOpen && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+                    <div
+                        onClick={() => !isSavingDashboard && setIsSaveAsModalOpen(false)}
+                        className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+                    />
+                    <form
+                        onSubmit={handleConfirmSaveAs}
+                        className="relative z-10 w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-2xl space-y-4"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                                Save Custom Dashboard As
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setIsSaveAsModalOpen(false)}
+                                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                                Dashboard Name
+                            </label>
+                            <input
+                                type="text"
+                                autoFocus
+                                required
+                                value={saveAsName}
+                                onChange={(e) => setSaveAsName(e.target.value)}
+                                placeholder="e.g. Acquisitions Executive View"
+                                className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setIsSaveAsModalOpen(false)}
+                                disabled={isSavingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={!saveAsName.trim() || isSavingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-50 transition-colors"
+                            >
+                                {isSavingDashboard ? 'Saving...' : 'Save Dashboard'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
             </div>
         </div>
     );
 };
+

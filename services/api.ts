@@ -192,6 +192,16 @@ const processIncomingItem = (item: any, tableName: string) => {
         }
     }
     
+    // Process CustomDashboards
+    if (tableName === 'CustomDashboards') {
+        if (typeof processed.widgets === 'string') {
+            try { processed.widgets = JSON.parse(processed.widgets); } catch { processed.widgets = []; }
+        }
+        if (!Array.isArray(processed.widgets)) {
+            processed.widgets = [];
+        }
+    }
+
     return processed;
 };
 
