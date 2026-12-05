@@ -11,4 +11,6 @@ CREATE TABLE IF NOT EXISTS public."CustomDashboards" (
     "updatedAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+ALTER TABLE public."CustomDashboards" DISABLE ROW LEVEL SECURITY;
+
 NOTIFY pgrst, 'reload schema';

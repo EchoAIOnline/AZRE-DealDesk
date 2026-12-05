@@ -565,7 +565,15 @@ export type DashboardWidgetType =
   | 'offers-declined'
   | 'deal-canceled'
   | 'recent-deals'
-  | 'activity-feed';
+  | 'activity-feed'
+  | 'vetted-buyers-by-zip'
+  | 'all-buyers'
+  | 'vetted-buyers'
+  | 'new-build-buyers'
+  | 'renovation-buyers'
+  | 'repeat-buyers'
+  | 'buyer-investment-strategy'
+  | 'buyer-classification';
 
 export interface DashboardWidgetItem {
   id: string;

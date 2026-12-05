@@ -13,6 +13,7 @@ import {
   dashboardReadTools,
   dashboardWriteTools,
   executeGetDashboard,
+  executeGetCustomDashboards,
   executeGetActivityFeed,
   executeLogActivity,
 } from '../src/dashboard.mjs';
@@ -111,6 +112,8 @@ export function createHostedServer(db, { identity, writes = false, zillow, sendE
         result = await executeOffMarketRead(db, name, input, ORGANIZATION);
       } else if (name === 'get_dashboard') {
         result = await executeGetDashboard(db, input, ORGANIZATION);
+      } else if (name === 'get_custom_dashboards') {
+        result = await executeGetCustomDashboards(db, input);
       } else if (name === 'get_activity_feed') {
         result = await executeGetActivityFeed(db, input, ORGANIZATION);
       } else if (name === 'log_activity') {

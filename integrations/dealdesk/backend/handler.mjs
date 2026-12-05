@@ -19,7 +19,7 @@ import {
   fail,
 } from '../src/domain.mjs';
 import { validateZillowUrl, mapZillow, safeZillowData } from '../src/zillow.mjs';
-import { executeGetDashboard, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
+import { executeGetDashboard, executeGetCustomDashboards, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
 import { createUserDirect } from '../src/users.mjs';
 
 const contactMoveTables = ['Buyers', 'Agents', 'Wholesalers'];
@@ -36,7 +36,7 @@ const requestSchema = z.object({
   action: z.enum([
     'read', 'create', 'update', 'delete', 'append_note', 'archive', 'restore',
     'move_deal', 'move_contact', 'send_email', 'zillow_scrape', 'gemini_comps', 'gemini_chat',
-    'create_user', 'get_dashboard', 'get_activity_feed', 'log_activity',
+    'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_activity_feed', 'log_activity',
   ]),
   table: z.enum(tables).optional(),
   id: recordId.optional(),
@@ -74,6 +74,8 @@ const requestSchema = z.object({
   upcoming_tasks_limit: z.number().int().min(1).max(50).optional(),
   activity_limit: z.number().int().min(1).max(50).optional(),
   include_chart: z.boolean().optional(),
+  name: z.string().max(200).optional(),
+  is_default: z.boolean().optional(),
   // Activity Feed options
   action_type: z.string().max(100).optional(),
   entity_type: z.string().max(100).optional(),
@@ -87,7 +89,6 @@ const requestSchema = z.object({
   sent_text_to_agent_only: z.boolean().optional(),
   since: z.string().max(100).optional(),
   // User creation options
-  name: z.string().max(200).optional(),
   email: z.string().max(320).optional(),
   password: z.string().max(128).optional(),
   position: z.string().max(100).optional(),
@@ -159,7 +160,7 @@ export async function executeOperation(db, input, config) {
   if (!org) fail('CONFIGURATION', 'Plugin organization is not configured.');
   const services = config.services || {};
 
-  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_activity_feed'];
+  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_activity_feed'];
   const isWrite =
     !readOnlyActions.includes(req.action) &&
     !(req.action === 'zillow_scrape' && !req.create_deal);
@@ -238,6 +239,19 @@ export async function executeOperation(db, input, config) {
           ...(req.include_chart !== undefined ? { include_chart: req.include_chart } : {}),
         };
     return await executeGetDashboard(db, raw, org);
+  }
+
+  if (req.action === 'get_custom_dashboards') {
+    const raw = req.payload && typeof req.payload === 'object'
+      ? req.payload
+      : {
+          ...(req.id !== undefined ? { id: req.id } : {}),
+          ...(req.name !== undefined ? { name: req.name } : {}),
+          ...(req.is_default !== undefined ? { is_default: req.is_default } : {}),
+          ...(input.limit !== undefined ? { limit: req.limit } : {}),
+          ...(input.offset !== undefined ? { offset: req.offset } : {}),
+        };
+    return await executeGetCustomDashboards(db, raw);
   }
 
   if (req.action === 'get_activity_feed') {
@@ -398,6 +412,8 @@ export async function executeOperation(db, input, config) {
   if (!table) fail('INVALID_REQUEST', 'table is required for this action.');
   const isBigintPk = bigintIdTables.includes(table);
 
+  const isCustomDashboards = table === 'CustomDashboards';
+
   if (req.action === 'read') {
     for (const key of Object.keys(req.filters || {})) {
       if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', 'Unsupported filter.');
@@ -406,7 +422,7 @@ export async function executeOperation(db, input, config) {
       buildQuery: () => {
         let q = scoped(db, table, org);
         if (req.id !== undefined) q = q.eq('id', req.id);
-        if (!req.include_archived) q = q.is('pluginArchivedAt', null);
+        if (!req.include_archived && !isCustomDashboards) q = q.is('pluginArchivedAt', null);
         if (req.query) {
           // Do not interpolate user text into PostgREST's OR/filter grammar.
           const column = searchQueryColumn[table] || 'name';
@@ -427,7 +443,7 @@ export async function executeOperation(db, input, config) {
 
   if (req.action === 'create') {
     if (!mutableTables.includes(table)) fail('INVALID_REQUEST', 'Unsupported table for creation.');
-    if (!isBigintPk && !req.request_id) {
+    if (!isBigintPk && !isCustomDashboards && !req.request_id) {
       fail('INVALID_REQUEST', 'Creation requires an allowed record type and a UUID request_id.');
     }
     const payload = createSchema(table).parse(req.payload || {});
@@ -435,7 +451,7 @@ export async function executeOperation(db, input, config) {
       const target = checkDb(await scoped(db, payload.entityType, org).eq('id', payload.entityId).is('pluginArchivedAt', null));
       if (target.length !== 1) fail('NOT_FOUND', 'The task target was not found in this organization.');
     }
-    if (!isBigintPk && req.request_id) {
+    if (!isBigintPk && !isCustomDashboards && req.request_id) {
       const existing = checkDb(await scoped(db, table, org).eq('id', req.request_id));
       if (existing.length) {
         if (Object.entries(payload).every(([k, v]) => JSON.stringify(project(table, existing[0])[k]) === JSON.stringify(v))) {
@@ -480,9 +496,12 @@ export async function executeOperation(db, input, config) {
       defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
     } else if (table === 'PluginTasks') {
       defaults = { status: 'Open' };
+    } else if (table === 'CustomDashboards') {
+      const now = new Date().toISOString();
+      defaults = { widgets: [], is_default: false, createdAt: now, updatedAt: now };
     }
 
-    const rowToInsert = isBigintPk
+    const rowToInsert = (isBigintPk || isCustomDashboards)
       ? { ...defaults, ...payload, organization_id: org }
       : { ...defaults, ...payload, id: req.request_id, organization_id: org };
 
@@ -495,22 +514,22 @@ export async function executeOperation(db, input, config) {
     if (req.id === undefined) fail('INVALID_REQUEST', 'A record ID is required for deletion.');
     const current = checkDb(await scoped(db, table, org).eq('id', req.id));
     if (current.length !== 1) fail('NOT_FOUND', 'Record not found in this organization.');
-    if (req.expected_revision !== undefined && current[0].pluginRevision !== req.expected_revision) {
+    if (req.expected_revision !== undefined && current[0].pluginRevision !== undefined && current[0].pluginRevision !== req.expected_revision) {
       fail('CONFLICT', 'The record changed. Read it again and reconcile before retrying.');
     }
     let delQ = scopeOrgQuery(db.from(table).delete().eq('id', req.id), table, org);
-    if (req.expected_revision !== undefined) delQ = delQ.eq('pluginRevision', req.expected_revision);
+    if (req.expected_revision !== undefined && current[0].pluginRevision !== undefined) delQ = delQ.eq('pluginRevision', req.expected_revision);
     checkDb(await delQ);
     return { deleted: true, id: current[0].id, table };
   }
 
-  if (req.id === undefined || req.expected_revision === undefined) {
+  if (req.id === undefined || (!isCustomDashboards && req.expected_revision === undefined)) {
     fail('INVALID_REQUEST', 'A record ID and expected_revision from the latest read are required.');
   }
   const current = checkDb(await scoped(db, table, org).eq('id', req.id));
   if (current.length !== 1) fail('NOT_FOUND', 'Record not found in this organization.');
   const row = current[0];
-  if (row.pluginRevision !== req.expected_revision) {
+  if (row.pluginRevision !== undefined && req.expected_revision !== undefined && row.pluginRevision !== req.expected_revision) {
     fail('CONFLICT', 'The record changed. Read it again and reconcile before retrying.');
   }
 
@@ -564,11 +583,11 @@ export async function executeOperation(db, input, config) {
   if (row.organization_id == null && org === 'org_azre_00001' && legacyNullOrgTables.has(table)) {
     patch = { ...patch, organization_id: org };
   }
-  const rows = checkDb(
-    await scopeOrgQuery(db.from(table).update(patch).eq('id', req.id), table, org)
-      .eq('pluginRevision', req.expected_revision)
-      .select('*'),
-  );
+  let updateQuery = scopeOrgQuery(db.from(table).update(patch).eq('id', req.id), table, org);
+  if (row.pluginRevision !== undefined && req.expected_revision !== undefined) {
+    updateQuery = updateQuery.eq('pluginRevision', req.expected_revision);
+  }
+  const rows = checkDb(await updateQuery.select('*'));
   if (rows.length !== 1) fail('CONFLICT', 'The record changed during the update. Read it again before retrying.');
   return { record: expose(table, rows[0]) };
 }

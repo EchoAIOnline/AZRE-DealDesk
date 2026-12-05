@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Deal, Agent, Buyer, User as UserType, ActivityLog, OffMarketProperty, DashboardWidgetItem, DashboardWidgetType, CustomDashboard } from '../../types';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Plus, PlusCircle, TrendingUp, TrendingDown, Briefcase, FileText, DollarSign, CheckCircle, MoreHorizontal, Pencil, Save, CopyPlus, RotateCcw, X, LayoutGrid } from 'lucide-react';
+import { Plus, PlusCircle, TrendingUp, TrendingDown, Briefcase, FileText, DollarSign, CheckCircle, MoreHorizontal, Pencil, Save, CopyPlus, RotateCcw, X, LayoutGrid, Users, ShieldCheck, Building2, Hammer, Repeat, ArrowUpRight } from 'lucide-react';
 import { formatCurrency, generateId, timeAgo } from '../../services/utils';
 import { POTENTIAL_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CLOSED_STATUSES } from '../../constants';
 import { RecentDealCard } from './RecentDealCard';
@@ -11,6 +11,7 @@ import { api, supabase } from '../../services/api';
 import { FreeFormWidgetFrame } from './FreeFormWidgetFrame';
 import { AddWidgetDrawer } from './AddWidgetDrawer';
 import { DashboardWidgetMeta, getDefaultDashboardWidgets, getWidgetMeta } from './dashboardWidgets';
+import { BuyerDonutWidget } from './BuyerDonutWidget';
 
 interface DashboardProps {
     currentUser: UserType | null;
@@ -26,6 +27,7 @@ interface DashboardProps {
 
 const CUSTOM_DASHBOARDS_STORAGE_KEY = 'azre_custom_dashboards_v1';
 const ACTIVE_DASHBOARD_STORAGE_KEY = 'azre_active_dashboard_id_v1';
+const UNSYNCED_DASHBOARDS_STORAGE_KEY = 'azre_unsynced_dashboards_v1';
 
 const cloneWidgets = (items: DashboardWidgetItem[]): DashboardWidgetItem[] =>
     items.map((w) => ({ ...w }));
@@ -104,6 +106,98 @@ const writeLocalDashboards = (dashboards: CustomDashboard[]) => {
     } catch {
         // Ignore storage quota errors
     }
+};
+
+const readUnsyncedDashboardState = (): { initialized: boolean; ids: Set<string> } => {
+    try {
+        const raw = localStorage.getItem(UNSYNCED_DASHBOARDS_STORAGE_KEY);
+        if (raw === null) return { initialized: false, ids: new Set() };
+        const parsed = JSON.parse(raw);
+        return {
+            initialized: true,
+            ids: Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set(),
+        };
+    } catch {
+        return { initialized: false, ids: new Set() };
+    }
+};
+
+const writeUnsyncedDashboardIds = (ids: Set<string>) => {
+    try {
+        localStorage.setItem(UNSYNCED_DASHBOARDS_STORAGE_KEY, JSON.stringify(Array.from(ids)));
+    } catch {
+        // Ignore storage quota errors
+    }
+};
+
+const markDashboardUnsynced = (id: string) => {
+    if (!id) return;
+    const { ids } = readUnsyncedDashboardState();
+    ids.add(String(id));
+    writeUnsyncedDashboardIds(ids);
+};
+
+const clearDashboardUnsynced = (id: string) => {
+    if (!id) return;
+    const { ids } = readUnsyncedDashboardState();
+    ids.delete(String(id));
+    writeUnsyncedDashboardIds(ids);
+};
+
+const getDashboardDedupeKey = (d: Pick<CustomDashboard, 'name' | 'is_default'>): string => {
+    if (d.is_default) return '__default__';
+    return `name:${String(d.name || '').trim().toLowerCase()}`;
+};
+
+let dashboardSyncInFlight: Promise<{ merged: CustomDashboard[]; remappedIds: Map<string, string> } | null> | null = null;
+
+const ZIP_AREA_LABELS: Record<string, string> = {
+    '30004': 'Milton / Alpharetta',
+    '30005': 'Alpharetta / Windward',
+    '30009': 'Alpharetta',
+    '30022': 'Johns Creek / Alpharetta',
+    '30024': 'Suwanee',
+    '30030': 'Decatur',
+    '30032': 'Decatur',
+    '30033': 'North Decatur',
+    '30062': 'East Cobb / Marietta',
+    '30064': 'West Marietta',
+    '30066': 'Northeast Marietta',
+    '30067': 'East Cobb / Marietta',
+    '30068': 'East Cobb',
+    '30075': 'Roswell',
+    '30076': 'Roswell',
+    '30080': 'Smyrna',
+    '30082': 'Smyrna',
+    '30092': 'Peachtree Corners',
+    '30097': 'Johns Creek / Duluth',
+    '30305': 'Buckhead',
+    '30306': 'Morningside / Virginia-Highland',
+    '30307': 'Candler Park / Inman Park',
+    '30308': 'Midtown',
+    '30309': 'Midtown / Ansley Park',
+    '30310': 'West End / Oakland City',
+    '30311': 'Cascade',
+    '30312': 'Grant Park / Reynoldstown',
+    '30314': 'Westside / Vine City',
+    '30315': 'South Atlanta / Peoplestown',
+    '30316': 'East Atlanta / Kirkwood',
+    '30317': 'East Lake / Kirkwood',
+    '30318': 'West Midtown / Howell Mill',
+    '30319': 'Brookhaven',
+    '30324': 'LaVista Park / Lindbergh',
+    '30326': 'Buckhead / Lenox',
+    '30327': 'Buckhead',
+    '30328': 'Sandy Springs',
+    '30329': 'Briarcliff / Toco Hills',
+    '30338': 'Dunwoody',
+    '30339': 'Vinings / Cumberland',
+    '30340': 'Doraville',
+    '30341': 'Chamblee',
+    '30342': 'North Buckhead',
+    '30344': 'East Point',
+    '30345': 'Northlake / Briarlake',
+    '30350': 'Sandy Springs',
 };
 
 export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents, buyers, onEdit, onUpdate, onDelete, onMove, onAddDeal }) => {
@@ -603,6 +697,200 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         }).length;
     }, [offMarketProps, ownerConvosTimeframe]);
 
+    const [vettedBuyersStrategy, setVettedBuyersStrategy] = useState<'new-build' | 'renovation'>('new-build');
+
+    const vettedBuyersByZipData = useMemo(() => {
+        const counts = new Map<string, { count: number; area?: string }>();
+        let matchingBuyerCount = 0;
+
+        buyers.forEach((buyer) => {
+            const statusStr = String(buyer.status || '').toLowerCase();
+            if (!statusStr.includes('vetted') || statusStr.includes('deactivated')) {
+                return;
+            }
+
+            const strategies = (buyer.buyBox?.propertyTypes || []).map((t) => String(t).trim().toLowerCase());
+            const matchesStrategy =
+                vettedBuyersStrategy === 'new-build'
+                    ? strategies.some((s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction'))
+                    : strategies.some((s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat'));
+
+            if (!matchesStrategy) return;
+            matchingBuyerCount += 1;
+
+            const rawLocations = String(buyer.buyBox?.locations || '').trim();
+            if (!rawLocations) return;
+
+            const seenZipsForBuyer = new Set<string>();
+            rawLocations
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .forEach((token) => {
+                    const zipMatch = token.match(/\b(\d{5})\b/);
+                    if (!zipMatch) return;
+                    const zip = zipMatch[1];
+                    if (seenZipsForBuyer.has(zip)) return;
+                    seenZipsForBuyer.add(zip);
+
+                    const inlineArea = token
+                        .replace(/zip(\s*code)?\s*:/i, '')
+                        .replace(zip, '')
+                        .replace(/^[\s\-–—:/()]+|[\s\-–—:/()]+$/g, '')
+                        .trim();
+                    const area = ZIP_AREA_LABELS[zip] || inlineArea || undefined;
+
+                    const existing = counts.get(zip);
+                    if (existing) {
+                        existing.count += 1;
+                        if (!existing.area && area) existing.area = area;
+                    } else {
+                        counts.set(zip, { count: 1, area });
+                    }
+                });
+        });
+
+        const rows = Array.from(counts.entries())
+            .map(([zip, info]) => ({
+                zip,
+                area: info.area,
+                count: info.count,
+            }))
+            .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.zip.localeCompare(b.zip)));
+
+        const maxCount = rows.length > 0 ? rows[0].count : 0;
+        return { rows, maxCount, matchingBuyerCount };
+    }, [buyers, vettedBuyersStrategy]);
+
+    const dispositionBuyerMetrics = useMemo(() => {
+        const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const summarize = (list: Buyer[]) => {
+            const count = list.length;
+            const recentCount = list.filter((b) => {
+                const dateStr = b.dateAdded || b.createdAt;
+                if (!dateStr) return false;
+                const ms = new Date(dateStr).getTime();
+                return !Number.isNaN(ms) && ms >= cutoffMs;
+            }).length;
+            const previousCount = count - recentCount;
+            const growthPct =
+                previousCount > 0
+                    ? Math.round((recentCount / previousCount) * 100)
+                    : count > 0 && recentCount > 0
+                        ? 100
+                        : 0;
+            return { count, growthPct };
+        };
+
+        const getStrategies = (buyer: Buyer): string[] => {
+            const raw = buyer.buyBox?.propertyTypes;
+            const list = Array.isArray(raw)
+                ? raw
+                : typeof raw === 'string'
+                    ? String(raw).split(',')
+                    : [];
+            return list.map((t) => String(t).trim().toLowerCase()).filter(Boolean);
+        };
+
+        const activeBuyers = buyers.filter((b) => !String(b.status || '').toLowerCase().includes('deactivated'));
+        const vettedBuyers = activeBuyers.filter((b) => String(b.status || '').toLowerCase().includes('vetted'));
+        const isNewBuildBuyer = (b: Buyer) =>
+            getStrategies(b).some((s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction'));
+        const isRenoBuyer = (b: Buyer) =>
+            getStrategies(b).some((s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat'));
+        const newBuildBuyers = buyers.filter(isNewBuildBuyer);
+        const renovationBuyers = buyers.filter(isRenoBuyer);
+        const repeatBuyers = activeBuyers.filter((b) => String(b.status || '').toLowerCase().includes('repeat'));
+
+        return {
+            allBuyers: summarize(buyers),
+            vettedBuyers: summarize(vettedBuyers),
+            vettedBuyersNewBuild: summarize(vettedBuyers.filter(isNewBuildBuyer)),
+            vettedBuyersReno: summarize(vettedBuyers.filter(isRenoBuyer)),
+            newBuildBuyers: summarize(newBuildBuyers),
+            newBuildBuyersActive: summarize(activeBuyers.filter(isNewBuildBuyer)),
+            renovationBuyers: summarize(renovationBuyers),
+            renovationBuyersActive: summarize(activeBuyers.filter(isRenoBuyer)),
+            repeatBuyers: summarize(repeatBuyers),
+        };
+    }, [buyers]);
+
+    const [vettedBuyersCardFilter, setVettedBuyersCardFilter] = useState<'all' | 'new-build' | 'reno'>('all');
+    const [newBuildBuyersCardFilter, setNewBuildBuyersCardFilter] = useState<'all' | 'active'>('all');
+    const [renovationBuyersCardFilter, setRenovationBuyersCardFilter] = useState<'all' | 'active'>('all');
+
+    const buyerDonutBreakdowns = useMemo(() => {
+        let newBuildCount = 0;
+        let renovationCount = 0;
+        let buyAndHoldCount = 0;
+        let otherCount = 0;
+
+        let newLeadCount = 0;
+        let vettedCount = 0;
+        let repeatCount = 0;
+        let vipCount = 0;
+        let deactivatedCount = 0;
+
+        for (const buyer of buyers) {
+            const rawStrategies = buyer.buyBox?.propertyTypes;
+            const strategyList = (Array.isArray(rawStrategies)
+                ? rawStrategies
+                : typeof rawStrategies === 'string'
+                    ? String(rawStrategies).split(',')
+                    : []
+            )
+                .map((t) => String(t).trim().toLowerCase())
+                .filter(Boolean);
+
+            const hasNewBuild = strategyList.some(
+                (s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction')
+            );
+            const hasRenovation = strategyList.some(
+                (s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat')
+            );
+            const hasBuyAndHold = strategyList.some(
+                (s) =>
+                    s === 'rental' ||
+                    s === 'buy & hold' ||
+                    s === 'buy and hold' ||
+                    s.includes('rental') ||
+                    s.includes('buy & hold') ||
+                    s.includes('buy and hold') ||
+                    s.includes('multi-family') ||
+                    s.includes('multifamily')
+            );
+
+            if (hasNewBuild) newBuildCount += 1;
+            else if (hasRenovation) renovationCount += 1;
+            else if (hasBuyAndHold) buyAndHoldCount += 1;
+            else otherCount += 1;
+
+            const statusLower = String(buyer.status || '').toLowerCase();
+            if (statusLower.includes('deactivated')) deactivatedCount += 1;
+            else if (statusLower.includes('vip')) vipCount += 1;
+            else if (statusLower.includes('repeat')) repeatCount += 1;
+            else if (statusLower.includes('vetted')) vettedCount += 1;
+            else newLeadCount += 1;
+        }
+
+        return {
+            total: buyers.length,
+            strategySegments: [
+                { id: 'new-build', label: 'New Build', count: newBuildCount, color: '#3B82F6' },
+                { id: 'renovation', label: 'Renovation', count: renovationCount, color: '#10B981' },
+                { id: 'buy-and-hold', label: 'Buy & Hold', count: buyAndHoldCount, color: '#F59E0B' },
+                { id: 'other', label: 'Other / Unknown', count: otherCount, color: '#64748B' },
+            ],
+            classificationSegments: [
+                { id: 'new-lead', label: 'New Lead', count: newLeadCount, color: '#94A3B8' },
+                { id: 'vetted-buyer', label: 'Vetted Buyer', count: vettedCount, color: '#3B82F6' },
+                { id: 'repeat-buyer', label: 'Repeat Buyer', count: repeatCount, color: '#10B981' },
+                { id: 'vip-buyer', label: 'VIP Buyer', count: vipCount, color: '#A855F7' },
+                { id: 'deactivated', label: 'Deactivated', count: deactivatedCount, color: '#EF4444' },
+            ],
+        };
+    }, [buyers]);
+
     // --- Free-Form Dashboard Layout & Edit Mode State ---
     const [savedDashboards, setSavedDashboards] = useState<CustomDashboard[]>(() => readLocalDashboards());
     const [activeDashboardId, setActiveDashboardId] = useState<string>(() => {
@@ -632,6 +920,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [saveAsName, setSaveAsName] = useState('');
     const [isAddDashboardModalOpen, setIsAddDashboardModalOpen] = useState(false);
     const [newDashboardName, setNewDashboardName] = useState('');
+    const [dashboardToDelete, setDashboardToDelete] = useState<{ id: string; name: string } | null>(null);
+    const [isDeletingDashboard, setIsDeletingDashboard] = useState(false);
     const [editingDashboardName, setEditingDashboardName] = useState('');
     const [preEditDashboardName, setPreEditDashboardName] = useState<string | null>(null);
     const [isRenamingTab, setIsRenamingTab] = useState(false);
@@ -674,49 +964,237 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         isEditModeRef.current = isEditMode;
     }, [isEditMode]);
 
-    // Load custom dashboards from Supabase on mount and merge with local storage
+    const activeDashboardIdRef = useRef(activeDashboardId);
+    useEffect(() => {
+        activeDashboardIdRef.current = activeDashboardId;
+    }, [activeDashboardId]);
+
+    const savedDashboardsRef = useRef(savedDashboards);
+    useEffect(() => {
+        savedDashboardsRef.current = savedDashboards;
+    }, [savedDashboards]);
+
+    // Load shared custom dashboards from Supabase for all users and merge with any unsynced local drafts
     useEffect(() => {
         let cancelled = false;
-        const loadDashboards = async () => {
-            try {
-                const remote = (await api.load('CustomDashboards')) as CustomDashboard[];
-                if (cancelled || !Array.isArray(remote) || remote.length === 0) return;
+
+        const runSerializedSync = async (): Promise<{ merged: CustomDashboard[]; remappedIds: Map<string, string> } | null> => {
+            if (dashboardSyncInFlight) {
+                return dashboardSyncInFlight;
+            }
+
+            const task = (async () => {
+                const rawRemote = (await api.load('CustomDashboards')) as CustomDashboard[];
+                if (!Array.isArray(rawRemote)) return null;
+
+                const normalizedRemote: CustomDashboard[] = rawRemote
+                    .filter((d) => d && d.id !== undefined && d.id !== null)
+                    .map((d) => ({
+                        ...d,
+                        id: String(d.id),
+                        widgets: Array.isArray(d.widgets) ? d.widgets : [],
+                    }));
+
+                // Deduplicate any auto-created duplicate rows in Supabase sharing the same dashboard name/default flag
+                const remappedIds = new Map<string, string>();
+                const remoteGroups = new Map<string, CustomDashboard[]>();
+                for (const item of normalizedRemote) {
+                    const key = getDashboardDedupeKey(item);
+                    const group = remoteGroups.get(key) || [];
+                    group.push(item);
+                    remoteGroups.set(key, group);
+                }
+
+                const dedupedRemote: CustomDashboard[] = [];
+                for (const group of remoteGroups.values()) {
+                    if (group.length === 1) {
+                        dedupedRemote.push(group[0]);
+                        continue;
+                    }
+                    const sorted = [...group].sort((a, b) => {
+                        const widgetDiff = (b.widgets?.length || 0) - (a.widgets?.length || 0);
+                        if (widgetDiff !== 0) return widgetDiff;
+                        const timeA = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+                        const timeB = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+                        if (timeB !== timeA) return timeB - timeA;
+                        return String(a.id).localeCompare(String(b.id), undefined, { numeric: true });
+                    });
+                    const keeper = sorted[0];
+                    dedupedRemote.push(keeper);
+
+                    for (let i = 1; i < sorted.length; i++) {
+                        const dup = sorted[i];
+                        remappedIds.set(dup.id, keeper.id);
+                        clearDashboardUnsynced(dup.id);
+                        try {
+                            await api.delete(dup.id, 'CustomDashboards');
+                        } catch {
+                            // Even if remote delete is blocked, keep it deduplicated locally
+                        }
+                    }
+                }
 
                 const local = readLocalDashboards();
-                const mergedMap = new Map<string, CustomDashboard>();
-                local.forEach((d) => {
-                    if (d && d.id) mergedMap.set(d.id, d);
+                const remoteIds = new Set(dedupedRemote.map((d) => d.id));
+                const remoteByKey = new Map<string, CustomDashboard>();
+                dedupedRemote.forEach((d) => remoteByKey.set(getDashboardDedupeKey(d), d));
+
+                const unsyncedState = readUnsyncedDashboardState();
+                const nextUnsynced = new Set<string>(unsyncedState.ids);
+                const syncedLocalReplacements = new Map<string, CustomDashboard>();
+
+                // Sync only truly new unsynced local dashboards; never insert a second copy if a matching remote dashboard exists
+                for (const localItem of local) {
+                    if (!localItem || !localItem.id) continue;
+                    const localId = String(localItem.id);
+                    if (remoteIds.has(localId)) {
+                        nextUnsynced.delete(localId);
+                        continue;
+                    }
+                    const mappedDupId = remappedIds.get(localId);
+                    if (mappedDupId) {
+                        const keeper = dedupedRemote.find((d) => d.id === mappedDupId);
+                        if (keeper) {
+                            syncedLocalReplacements.set(localId, keeper);
+                            remappedIds.set(localId, keeper.id);
+                        }
+                        nextUnsynced.delete(localId);
+                        continue;
+                    }
+
+                    const key = getDashboardDedupeKey(localItem);
+                    const existingRemote = remoteByKey.get(key);
+                    if (existingRemote) {
+                        const localTime = localItem.updatedAt ? new Date(localItem.updatedAt).getTime() : 0;
+                        const remoteTime = existingRemote.updatedAt ? new Date(existingRemote.updatedAt).getTime() : 0;
+                        const localWidgetsCount = Array.isArray(localItem.widgets) ? localItem.widgets.length : 0;
+                        const remoteWidgetsCount = Array.isArray(existingRemote.widgets) ? existingRemote.widgets.length : 0;
+                        const shouldUpdateExisting =
+                            unsyncedState.ids.has(localId) &&
+                            (localTime > remoteTime || (localWidgetsCount > 0 && remoteWidgetsCount === 0));
+
+                        if (shouldUpdateExisting) {
+                            try {
+                                const updated = await api.save(
+                                    { ...existingRemote, ...localItem, id: existingRemote.id },
+                                    'CustomDashboards'
+                                );
+                                const normalized: CustomDashboard = {
+                                    ...existingRemote,
+                                    ...localItem,
+                                    ...(updated || {}),
+                                    id: String(updated?.id ?? existingRemote.id),
+                                    widgets: Array.isArray(updated?.widgets) ? updated.widgets : localItem.widgets || [],
+                                };
+                                syncedLocalReplacements.set(localId, normalized);
+                                remoteByKey.set(key, normalized);
+                                nextUnsynced.delete(localId);
+                                remappedIds.set(localId, normalized.id);
+                                continue;
+                            } catch {
+                                nextUnsynced.add(localId);
+                                continue;
+                            }
+                        }
+
+                        syncedLocalReplacements.set(localId, existingRemote);
+                        remappedIds.set(localId, existingRemote.id);
+                        nextUnsynced.delete(localId);
+                        continue;
+                    }
+
+                    const shouldTrySync = !unsyncedState.initialized || unsyncedState.ids.has(localId);
+                    if (!shouldTrySync) continue;
+
+                    try {
+                        const saved = await api.save(localItem, 'CustomDashboards');
+                        if (saved && saved.id !== undefined && saved.id !== null) {
+                            const normalized: CustomDashboard = {
+                                ...localItem,
+                                ...saved,
+                                id: String(saved.id),
+                                widgets: Array.isArray(saved.widgets) ? saved.widgets : localItem.widgets || [],
+                            };
+                            syncedLocalReplacements.set(localId, normalized);
+                            remoteIds.add(normalized.id);
+                            remoteByKey.set(key, normalized);
+                            remappedIds.set(localId, normalized.id);
+                            nextUnsynced.delete(localId);
+                            nextUnsynced.delete(normalized.id);
+                        }
+                    } catch {
+                        nextUnsynced.add(localId);
+                    }
+                }
+
+                writeUnsyncedDashboardIds(nextUnsynced);
+
+                const mergedByKey = new Map<string, CustomDashboard>();
+                dedupedRemote.forEach((d) => {
+                    mergedByKey.set(getDashboardDedupeKey(d), d);
                 });
-                remote.forEach((d) => {
-                    if (d && d.id) {
-                        mergedMap.set(d.id, {
-                            ...d,
-                            widgets: Array.isArray(d.widgets) ? d.widgets : [],
-                        });
+
+                local.forEach((d) => {
+                    if (!d || !d.id) return;
+                    const localId = String(d.id);
+                    const replaced = syncedLocalReplacements.get(localId);
+                    if (replaced) {
+                        mergedByKey.set(getDashboardDedupeKey(replaced), replaced);
+                        markWelcomeMigratedId(replaced.id);
+                    } else if (nextUnsynced.has(localId) || dedupedRemote.length === 0) {
+                        const key = getDashboardDedupeKey(d);
+                        if (!mergedByKey.has(key)) {
+                            mergedByKey.set(key, { ...d, id: localId });
+                        }
                     }
                 });
-                const merged = Array.from(mergedMap.values());
-                setSavedDashboards(merged);
+
+                const merged = Array.from(mergedByKey.values());
                 writeLocalDashboards(merged);
+                return { merged, remappedIds };
+            })().finally(() => {
+                if (dashboardSyncInFlight === task) {
+                    dashboardSyncInFlight = null;
+                }
+            });
+
+            dashboardSyncInFlight = task;
+            return task;
+        };
+
+        const loadDashboards = async () => {
+            try {
+                const outcome = await runSerializedSync();
+                if (cancelled || !outcome || outcome.merged.length === 0) return;
+
+                const { merged, remappedIds } = outcome;
+                const currentActiveId = activeDashboardIdRef.current;
+                const resolvedActiveId = remappedIds.get(currentActiveId) || currentActiveId;
+
+                setSavedDashboards(merged);
 
                 if (!isEditModeRef.current) {
                     const active =
-                        merged.find((d) => d.id === activeDashboardId) ||
-                        (activeDashboardId === 'default' ? merged.find((d) => d.is_default) : undefined);
+                        merged.find((d) => d.id === resolvedActiveId) ||
+                        (resolvedActiveId === 'default' ? merged.find((d) => d.is_default) : undefined) ||
+                        merged[0];
                     if (active && Array.isArray(active.widgets)) {
                         setWidgets(cloneWidgets(upgradeLegacyDefaultWidgets(active.widgets, active.id, active.is_default)));
                         setActiveDashboardId(active.id);
                     }
+                } else if (resolvedActiveId !== currentActiveId) {
+                    setActiveDashboardId(resolvedActiveId);
                 }
             } catch (err) {
                 console.warn('Could not load CustomDashboards from Supabase, using local cache:', err);
             }
         };
+
         loadDashboards();
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [currentUser?.id, currentUser?.organization_id]);
 
     useEffect(() => {
         try {
@@ -828,38 +1306,63 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         });
     };
 
-    const persistDashboardRecord = async (record: CustomDashboard): Promise<{ syncedToSupabase: boolean }> => {
-        const updatedList = (() => {
-            const exists = savedDashboards.some((d) => d.id === record.id);
+    const persistDashboardRecord = async (
+        record: CustomDashboard
+    ): Promise<{ syncedToSupabase: boolean; errorMessage?: string }> => {
+        const upsertInList = (list: CustomDashboard[], entry: CustomDashboard, replaceId?: string): CustomDashboard[] => {
+            const targetId = replaceId ?? entry.id;
+            const exists = list.some((d) => d.id === targetId || d.id === entry.id);
             if (exists) {
-                return savedDashboards.map((d) => (d.id === record.id ? record : d));
+                return list.map((d) => (d.id === targetId || d.id === entry.id ? entry : d));
             }
-            return [...savedDashboards, record];
-        })();
+            return [...list, entry];
+        };
+
+        const updatedList = upsertInList(savedDashboardsRef.current, record);
+        savedDashboardsRef.current = updatedList;
         setSavedDashboards(updatedList);
         writeLocalDashboards(updatedList);
+        markDashboardUnsynced(record.id);
         setActiveDashboardId(record.id);
 
         try {
             const saved = await api.save(record, 'CustomDashboards');
-            if (saved && saved.id) {
-                const syncedList = updatedList.map((d) => (d.id === record.id ? { ...record, ...saved } : d));
+            clearDashboardUnsynced(record.id);
+            if (saved && saved.id !== undefined && saved.id !== null) {
+                const resolvedId = String(saved.id);
+                clearDashboardUnsynced(resolvedId);
+                const syncedRecord: CustomDashboard = { ...record, ...saved, id: resolvedId };
+                const syncedList = upsertInList(savedDashboardsRef.current, syncedRecord, record.id);
+                savedDashboardsRef.current = syncedList;
                 setSavedDashboards(syncedList);
                 writeLocalDashboards(syncedList);
+                setActiveDashboardId(resolvedId);
+                markWelcomeMigratedId(resolvedId);
             }
             return { syncedToSupabase: true };
-        } catch (err) {
-            console.warn('Supabase CustomDashboards save failed; saved locally:', err);
-            return { syncedToSupabase: false };
+        } catch (err: any) {
+            markDashboardUnsynced(record.id);
+            const errorMessage = err?.message || err?.details || String(err || 'Unknown Supabase error');
+            console.warn('Supabase CustomDashboards save failed; saved locally:', errorMessage);
+            return { syncedToSupabase: false, errorMessage };
         }
     };
 
     const handleSaveCurrentDashboard = async () => {
         setIsSavingDashboard(true);
+        if (dashboardSyncInFlight) {
+            try {
+                await dashboardSyncInFlight;
+            } catch {
+                // Ignore sync failures and proceed with local save
+            }
+        }
         const now = new Date().toISOString();
+        const latestDashboards = savedDashboardsRef.current;
+        const latestActiveId = activeDashboardIdRef.current;
         const existing =
-            savedDashboards.find((d) => d.id === activeDashboardId) ||
-            (activeDashboardId === 'default' ? savedDashboards.find((d) => d.is_default) : undefined);
+            latestDashboards.find((d) => d.id === latestActiveId) ||
+            (latestActiveId === 'default' ? latestDashboards.find((d) => d.is_default) : undefined);
 
         const resolvedName =
             editingDashboardName.trim() ||
@@ -889,7 +1392,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
               };
 
         markWelcomeMigratedId(record.id);
-        const { syncedToSupabase } = await persistDashboardRecord(record);
+        const { syncedToSupabase, errorMessage } = await persistDashboardRecord(record);
         setIsSavingDashboard(false);
         setPreEditSnapshot(null);
         setPreEditDashboardName(null);
@@ -901,7 +1404,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         if (syncedToSupabase) {
             showFeedback('success', `Saved "${record.name}".`);
         } else {
-            showFeedback('warning', `Saved "${record.name}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+            showFeedback('warning', `Saved "${record.name}" locally. Supabase sync issue: ${errorMessage}`);
         }
     };
 
@@ -929,7 +1432,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             updatedAt: now,
         };
 
-        const { syncedToSupabase } = await persistDashboardRecord(newRecord);
+        const { syncedToSupabase, errorMessage } = await persistDashboardRecord(newRecord);
         setIsSavingDashboard(false);
         setIsSaveAsModalOpen(false);
         setSaveAsName('');
@@ -943,7 +1446,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         if (syncedToSupabase) {
             showFeedback('success', `Saved custom dashboard "${trimmedName}".`);
         } else {
-            showFeedback('warning', `Saved "${trimmedName}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+            showFeedback('warning', `Saved "${trimmedName}" locally. Supabase sync issue: ${errorMessage}`);
         }
     };
 
@@ -972,7 +1475,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         };
 
         setWidgets([]);
-        const { syncedToSupabase } = await persistDashboardRecord(blankRecord);
+        const { syncedToSupabase, errorMessage } = await persistDashboardRecord(blankRecord);
         setIsSavingDashboard(false);
         setIsAddDashboardModalOpen(false);
         setNewDashboardName('');
@@ -985,7 +1488,55 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         if (syncedToSupabase) {
             showFeedback('success', `Created blank dashboard "${trimmedName}". Add widgets to customize it.`);
         } else {
-            showFeedback('warning', `Created "${trimmedName}" locally. Verify your Supabase CustomDashboards columns to sync.`);
+            showFeedback('warning', `Created "${trimmedName}" locally. Supabase sync issue: ${errorMessage}`);
+        }
+    };
+
+    const handleConfirmDeleteDashboard = async () => {
+        if (!dashboardToDelete) return;
+        const target = dashboardToDelete;
+        setIsDeletingDashboard(true);
+
+        const remaining = savedDashboards.filter((d) => d.id !== target.id);
+        setSavedDashboards(remaining);
+        writeLocalDashboards(remaining);
+        clearDashboardUnsynced(target.id);
+
+        let deletedRemote = true;
+        try {
+            const ok = await api.delete(target.id, 'CustomDashboards');
+            if (ok === false) deletedRemote = false;
+        } catch (err) {
+            console.warn('Supabase CustomDashboards delete failed; removed locally:', err);
+            deletedRemote = false;
+        }
+
+        if (activeDashboardId === target.id) {
+            const fallback = remaining.find((d) => d.is_default) || remaining[0];
+            if (fallback) {
+                setActiveDashboardId(fallback.id);
+                setWidgets(
+                    cloneWidgets(upgradeLegacyDefaultWidgets(fallback.widgets || [], fallback.id, fallback.is_default))
+                );
+            } else {
+                setActiveDashboardId('default');
+                setWidgets(getDefaultDashboardWidgets());
+            }
+            setPreEditSnapshot(null);
+            setPreEditDashboardName(null);
+            setEditingDashboardName('');
+            setIsRenamingTab(false);
+            setIsAddWidgetDrawerOpen(false);
+            setIsEditMode(false);
+        }
+
+        setIsDeletingDashboard(false);
+        setDashboardToDelete(null);
+
+        if (deletedRemote) {
+            showFeedback('success', `Removed dashboard "${target.name}".`);
+        } else {
+            showFeedback('warning', `Removed "${target.name}" locally. Could not confirm deletion in Supabase.`);
         }
     };
 
@@ -1582,6 +2133,266 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                         </div>
                     </div>
                 );
+
+            case 'vetted-buyers-by-zip': {
+                const { rows, maxCount, matchingBuyerCount } = vettedBuyersByZipData;
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-6 shadow-xl flex flex-col overflow-hidden">
+                        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0">
+                            <div>
+                                <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                                    Vetted Buyers By Zip Code
+                                </h3>
+                                <p className="text-xs text-gray-500 dark:text-gray-400">
+                                    {matchingBuyerCount} vetted {vettedBuyersStrategy === 'new-build' ? 'new build' : 'renovation'} buyer{matchingBuyerCount === 1 ? '' : 's'}
+                                </p>
+                            </div>
+
+                            <div className="inline-flex items-center p-1 rounded-xl bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => setVettedBuyersStrategy('new-build')}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                                        vettedBuyersStrategy === 'new-build'
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                    }`}
+                                >
+                                    New Build Buyers
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setVettedBuyersStrategy('renovation')}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap ${
+                                        vettedBuyersStrategy === 'renovation'
+                                            ? 'bg-blue-600 text-white shadow-sm'
+                                            : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                    }`}
+                                >
+                                    Renovation Buyers
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 space-y-3.5">
+                            {rows.length > 0 ? (
+                                rows.map((row) => {
+                                    const widthPct = maxCount > 0 ? Math.max(4, Math.round((row.count / maxCount) * 100)) : 0;
+                                    return (
+                                        <div key={row.zip} className="space-y-1.5">
+                                            <div className="flex items-baseline justify-between gap-3 text-sm">
+                                                <div className="min-w-0 truncate">
+                                                    <span className="font-bold text-gray-900 dark:text-white">
+                                                        {row.zip}
+                                                    </span>
+                                                    {row.area && (
+                                                        <span className="ml-2 text-gray-500 dark:text-gray-400">
+                                                            {row.area}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <span className="font-semibold text-gray-900 dark:text-white tabular-nums shrink-0">
+                                                    {row.count}
+                                                </span>
+                                            </div>
+                                            <div className="w-full h-2.5 rounded-full bg-gray-100 dark:bg-gray-700/60 overflow-hidden">
+                                                <div
+                                                    className="h-full rounded-full bg-blue-500 transition-all duration-300"
+                                                    style={{ width: `${widthPct}%` }}
+                                                />
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            ) : (
+                                <div className="h-full flex flex-col items-center justify-center text-center text-gray-500 dark:text-gray-400 py-8 text-sm">
+                                    No vetted {vettedBuyersStrategy === 'new-build' ? 'New Build' : 'Renovation'} buyers with target zip codes found.
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+            }
+
+            case 'all-buyers':
+            case 'vetted-buyers':
+            case 'new-build-buyers':
+            case 'renovation-buyers':
+            case 'repeat-buyers': {
+                const cardConfigs: Record<
+                    'all-buyers' | 'vetted-buyers' | 'new-build-buyers' | 'renovation-buyers' | 'repeat-buyers',
+                    {
+                        label: string;
+                        metric: { count: number; growthPct: number };
+                        icon: React.ReactNode;
+                        iconBoxClass: string;
+                        hoverBorderClass: string;
+                    }
+                > = {
+                    'all-buyers': {
+                        label: 'All Buyers',
+                        metric: dispositionBuyerMetrics.allBuyers,
+                        icon: <Users size={18} />,
+                        iconBoxClass: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20',
+                        hoverBorderClass: 'hover:border-blue-500/50',
+                    },
+                    'vetted-buyers': {
+                        label: 'Vetted Buyers',
+                        metric:
+                            vettedBuyersCardFilter === 'new-build'
+                                ? dispositionBuyerMetrics.vettedBuyersNewBuild
+                                : vettedBuyersCardFilter === 'reno'
+                                  ? dispositionBuyerMetrics.vettedBuyersReno
+                                  : dispositionBuyerMetrics.vettedBuyers,
+                        icon: <ShieldCheck size={18} />,
+                        iconBoxClass: 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-500/20',
+                        hoverBorderClass: 'hover:border-sky-500/50',
+                    },
+                    'new-build-buyers': {
+                        label: 'New Build Buyers',
+                        metric:
+                            newBuildBuyersCardFilter === 'active'
+                                ? dispositionBuyerMetrics.newBuildBuyersActive
+                                : dispositionBuyerMetrics.newBuildBuyers,
+                        icon: <Building2 size={18} />,
+                        iconBoxClass: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+                        hoverBorderClass: 'hover:border-emerald-500/50',
+                    },
+                    'renovation-buyers': {
+                        label: 'Renovation Buyers',
+                        metric:
+                            renovationBuyersCardFilter === 'active'
+                                ? dispositionBuyerMetrics.renovationBuyersActive
+                                : dispositionBuyerMetrics.renovationBuyers,
+                        icon: <Hammer size={18} />,
+                        iconBoxClass: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20',
+                        hoverBorderClass: 'hover:border-amber-500/50',
+                    },
+                    'repeat-buyers': {
+                        label: 'Repeat Buyers',
+                        metric: dispositionBuyerMetrics.repeatBuyers,
+                        icon: <Repeat size={18} />,
+                        iconBoxClass: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/20',
+                        hoverBorderClass: 'hover:border-purple-500/50',
+                    },
+                };
+
+                const cfg = cardConfigs[widgetType];
+                const isVettedCard = widgetType === 'vetted-buyers';
+                const isNewBuildCard = widgetType === 'new-build-buyers';
+                const isRenoCard = widgetType === 'renovation-buyers';
+                const hasBottomToggle = isVettedCard || isNewBuildCard || isRenoCard;
+                return (
+                    <div
+                        className={`relative h-full w-full overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 ${
+                            hasBottomToggle ? 'p-4 justify-between' : 'p-5 justify-center'
+                        } shadow-xl transition-all flex flex-col ${cfg.hoverBorderClass}`}
+                    >
+                        <div>
+                            <div className={`flex items-center gap-3 ${hasBottomToggle ? 'mb-2' : 'mb-3.5'}`}>
+                                <div className={`${hasBottomToggle ? 'w-8 h-8' : 'w-9 h-9'} rounded-lg border flex items-center justify-center shrink-0 ${cfg.iconBoxClass}`}>
+                                    {cfg.icon}
+                                </div>
+                                <span className="text-sm font-medium text-gray-600 dark:text-gray-300 truncate">
+                                    {cfg.label}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <span className="text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white tracking-tight tabular-nums leading-none">
+                                    {cfg.metric.count.toLocaleString()}
+                                </span>
+                                <span
+                                    title="30-day growth"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0 tabular-nums"
+                                >
+                                    <ArrowUpRight size={13} strokeWidth={2.5} />
+                                    {cfg.metric.growthPct}%
+                                </span>
+                            </div>
+                        </div>
+
+                        {isVettedCard && (
+                            <div className="flex items-center gap-0.5 p-0.5 mt-2 rounded-lg bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shrink-0 w-full">
+                                {([
+                                    { id: 'all', label: 'All', flexClass: 'flex-1' },
+                                    { id: 'new-build', label: 'New Build', flexClass: 'flex-[1.65]' },
+                                    { id: 'reno', label: 'Reno', flexClass: 'flex-1' },
+                                ] as const).map((option) => {
+                                    const isActive = vettedBuyersCardFilter === option.id;
+                                    return (
+                                        <button
+                                            key={option.id}
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setVettedBuyersCardFilter(option.id);
+                                            }}
+                                            className={`${option.flexClass} min-w-0 px-1.5 py-1 rounded-md text-[11px] font-semibold leading-tight transition-all whitespace-nowrap text-center ${
+                                                isActive
+                                                    ? 'bg-blue-600 text-white shadow-sm'
+                                                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {option.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {(isNewBuildCard || isRenoCard) && (
+                            <div className="flex items-center gap-0.5 p-0.5 mt-2 rounded-lg bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shrink-0 w-full">
+                                {([
+                                    { id: 'all', label: 'All' },
+                                    { id: 'active', label: 'Active' },
+                                ] as const).map((option) => {
+                                    const activeValue = isNewBuildCard ? newBuildBuyersCardFilter : renovationBuyersCardFilter;
+                                    const setFilter = isNewBuildCard ? setNewBuildBuyersCardFilter : setRenovationBuyersCardFilter;
+                                    const isActive = activeValue === option.id;
+                                    return (
+                                        <button
+                                            key={option.id}
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setFilter(option.id);
+                                            }}
+                                            className={`flex-1 min-w-0 px-2 py-1 rounded-md text-[11px] font-semibold leading-tight transition-all whitespace-nowrap text-center ${
+                                                isActive
+                                                    ? 'bg-blue-600 text-white shadow-sm'
+                                                    : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {option.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                );
+            }
+
+            case 'buyer-investment-strategy':
+                return (
+                    <BuyerDonutWidget
+                        title="Investment strategy"
+                        segments={buyerDonutBreakdowns.strategySegments}
+                        total={buyerDonutBreakdowns.total}
+                        centerMode="primary-pct"
+                    />
+                );
+
+            case 'buyer-classification':
+                return (
+                    <BuyerDonutWidget
+                        title="Buyer classification"
+                        segments={buyerDonutBreakdowns.classificationSegments}
+                        total={buyerDonutBreakdowns.total}
+                        centerMode="total"
+                        totalLabel="Total buyers"
+                    />
+                );
         }
     };
 
@@ -1651,41 +2462,58 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                             }
 
                             return (
-                                <button
+                                <div
                                     key={tab.id}
-                                    type="button"
-                                    onClick={() => {
-                                        if (isEditMode && isActive) {
-                                            setEditingDashboardName(editingDashboardName || tab.name);
-                                            setIsRenamingTab(true);
-                                        } else {
-                                            handleSelectDashboard(tab.id);
-                                        }
-                                    }}
-                                    title={isEditMode && isActive ? 'Click to rename dashboard' : tab.name}
-                                    className={`flex items-center gap-1.5 whitespace-nowrap pb-2.5 text-sm font-bold transition-all border-b-2 px-1 shrink-0 ${
+                                    className={`flex items-center gap-1 whitespace-nowrap pb-2.5 text-sm font-bold transition-all border-b-2 px-1 shrink-0 ${
                                         isActive
                                             ? 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400'
                                             : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 border-transparent hover:border-gray-300 dark:hover:border-gray-600'
                                     }`}
                                 >
-                                    <span>{displayName}</span>
-                                    {isEditMode && isActive && (
-                                        <Pencil size={12} className="opacity-75" />
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            if (isEditMode && isActive) {
+                                                setEditingDashboardName(editingDashboardName || tab.name);
+                                                setIsRenamingTab(true);
+                                            } else {
+                                                handleSelectDashboard(tab.id);
+                                            }
+                                        }}
+                                        title={isEditMode && isActive ? 'Click to rename dashboard' : tab.name}
+                                        className="flex items-center gap-1.5"
+                                    >
+                                        <span>{displayName}</span>
+                                        {isEditMode && isActive && (
+                                            <Pencil size={12} className="opacity-75" />
+                                        )}
+                                    </button>
+                                    {isEditMode && !tab.isDefault && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setDashboardToDelete({ id: tab.id, name: displayName })}
+                                            title={`Remove "${displayName}"`}
+                                            aria-label={`Remove ${displayName}`}
+                                            className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-500/15 transition-colors"
+                                        >
+                                            <X size={13} />
+                                        </button>
                                     )}
-                                </button>
+                                </div>
                             );
                         })}
 
-                        <button
-                            type="button"
-                            onClick={handleOpenAddDashboardModal}
-                            title="Add Dashboard"
-                            aria-label="Add Dashboard"
-                            className="shrink-0 inline-flex items-center justify-center pb-2.5 px-1 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 border-b-2 border-transparent transition-colors"
-                        >
-                            <PlusCircle size={16} />
-                        </button>
+                        {isEditMode && (
+                            <button
+                                type="button"
+                                onClick={handleOpenAddDashboardModal}
+                                title="Add Dashboard"
+                                aria-label="Add Dashboard"
+                                className="shrink-0 inline-flex items-center justify-center pb-2.5 px-1 text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 border-b-2 border-transparent transition-colors"
+                            >
+                                <PlusCircle size={16} />
+                            </button>
+                        )}
                     </div>
 
                     <div className="shrink-0 flex flex-wrap items-center gap-2 pb-2">
@@ -1984,6 +2812,53 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {/* Confirm Remove Dashboard Modal */}
+            {dashboardToDelete && (
+                <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+                    <div
+                        onClick={() => !isDeletingDashboard && setDashboardToDelete(null)}
+                        className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+                    />
+                    <div className="relative z-10 w-full max-w-md rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 p-6 shadow-2xl space-y-4">
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
+                                Remove Dashboard
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => !isDeletingDashboard && setDashboardToDelete(null)}
+                                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
+                            Are you sure you want to remove <span className="font-semibold text-gray-900 dark:text-white">"{dashboardToDelete.name}"</span>? This will delete the dashboard and its saved widget layout.
+                        </p>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setDashboardToDelete(null)}
+                                disabled={isDeletingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmDeleteDashboard}
+                                disabled={isDeletingDashboard}
+                                className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-500 disabled:opacity-50 transition-colors"
+                            >
+                                {isDeletingDashboard ? 'Removing...' : 'Remove Dashboard'}
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
             </div>

@@ -370,9 +370,16 @@ define(
   (args, client) => client.operate({ action: 'get_dashboard', ...args }),
 );
 define(
-  'get_activity_feed',
+  'get_custom_dashboards',
   dashboardReadTools[1].description,
   dashboardReadTools[1].schema,
+  false,
+  (args, client) => client.operate({ action: 'get_custom_dashboards', ...args }),
+);
+define(
+  'get_activity_feed',
+  dashboardReadTools[2].description,
+  dashboardReadTools[2].schema,
   false,
   (args, client) => client.operate({ action: 'get_activity_feed', ...args }),
 );

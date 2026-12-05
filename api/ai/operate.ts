@@ -4,7 +4,7 @@ import { z } from "zod";
 import { zillow, sendEmail, geminiComps, geminiChat } from "../mcp.js";
 import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations/dealdesk/src/zillow.mjs";
 import { DomainError, isPostgrestSafeFilterKey, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
-import { executeGetDashboard, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
+import { executeGetDashboard, executeGetCustomDashboards, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
@@ -129,6 +129,11 @@ export default async function handler(req: any, res: any) {
 
     if (action === "get_dashboard") {
       const data = await executeGetDashboard(supabase, stripActionEnvelope(body), org);
+      return res.status(200).json({ success: true, data });
+    }
+
+    if (action === "get_custom_dashboards") {
+      const data = await executeGetCustomDashboards(supabase, stripActionEnvelope(body));
       return res.status(200).json({ success: true, data });
     }
 
@@ -294,7 +299,28 @@ export default async function handler(req: any, res: any) {
             };
           }
         }
-        const createResponse = await supabase.from(table).insert(insertPayload).select();
+        if (table === "CustomDashboards" && !Array.isArray(payload) && typeof payload === "object") {
+          const now = new Date().toISOString();
+          insertPayload = {
+            widgets: [],
+            is_default: false,
+            createdAt: now,
+            updatedAt: now,
+            ...payload,
+          };
+        }
+        let createResponse = await supabase.from(table).insert(insertPayload).select();
+        if (
+          table === "CustomDashboards" &&
+          createResponse.error &&
+          `${createResponse.error.message || ""} ${createResponse.error.details || ""}`.toLowerCase().match(/bigint|integer/) &&
+          insertPayload?.id &&
+          typeof insertPayload.id === "string" &&
+          !/^\d+$/.test(insertPayload.id)
+        ) {
+          const { id: _stripId, ...withoutId } = insertPayload;
+          createResponse = await supabase.from(table).insert(withoutId).select();
+        }
         result = sanitizeData(table, createResponse.data);
         error = createResponse.error;
         break;

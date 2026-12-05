@@ -316,6 +316,193 @@ export const WidgetPreviewPicture: React.FC<WidgetPreviewPictureProps> = ({
         </svg>
       );
 
+    case 'vetted-buyers-by-zip':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="14" y="8" width="112" height="68" rx="8" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.4" />
+          {/* Mini strategy toggle at top */}
+          <rect x="66" y="13" width="52" height="10" rx="4" className="fill-gray-100 dark:fill-gray-900" />
+          <rect x="67.5" y="14.5" width="24" height="7" rx="3" fill="#3B82F6" />
+          <rect x="22" y="15.5" width="34" height="4.5" rx="2.25" className="fill-gray-700 dark:fill-gray-200" />
+          {/* Zip rows with horizontal blue progress bars */}
+          <rect x="22" y="29" width="18" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="43" y="29" width="26" height="3.5" rx="1.75" className="fill-gray-300 dark:fill-gray-600" />
+          <rect x="110" y="29" width="8" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="22" y="34.5" width="96" height="4.5" rx="2.25" className="fill-gray-100 dark:fill-gray-700" />
+          <rect x="22" y="34.5" width="96" height="4.5" rx="2.25" fill="#3B82F6" />
+
+          <rect x="22" y="44" width="18" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="43" y="44" width="22" height="3.5" rx="1.75" className="fill-gray-300 dark:fill-gray-600" />
+          <rect x="110" y="44" width="8" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="22" y="49.5" width="96" height="4.5" rx="2.25" className="fill-gray-100 dark:fill-gray-700" />
+          <rect x="22" y="49.5" width="76" height="4.5" rx="2.25" fill="#3B82F6" />
+
+          <rect x="22" y="59" width="18" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="43" y="59" width="28" height="3.5" rx="1.75" className="fill-gray-300 dark:fill-gray-600" />
+          <rect x="110" y="59" width="8" height="3.5" rx="1.75" className="fill-gray-700 dark:fill-gray-200" />
+          <rect x="22" y="64.5" width="96" height="4.5" rx="2.25" className="fill-gray-100 dark:fill-gray-700" />
+          <rect x="22" y="64.5" width="54" height="4.5" rx="2.25" fill="#3B82F6" />
+        </svg>
+      );
+
+    case 'vetted-buyers':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="16" y="8" width="108" height="68" rx="10" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.5" />
+          <rect x="25" y="15" width="16" height="16" rx="4.5" fill={accentColor} fillOpacity="0.18" />
+          <path d="M33 18.5L37.5 20.3V23.3C37.5 25.8 35.6 27.9 33 28.6C30.4 27.9 28.5 25.8 28.5 23.3V20.3L33 18.5Z" stroke={accentColor} strokeWidth="1.35" strokeLinejoin="round" />
+          <rect x="46" y="20.5" width="44" height="4.5" rx="2.25" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="25" y="37" width="26" height="9" rx="2.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="56" y="36.5" width="30" height="10" rx="5" fill="#10B981" fillOpacity="0.16" />
+          <path d="M62 43L65.5 39.5M65.5 39.5H62.8M65.5 39.5V42.2" stroke="#10B981" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="69" y="40" width="11" height="3.2" rx="1.6" fill="#10B981" />
+          <rect x="24" y="54" width="92" height="14" rx="4" className="fill-gray-100 dark:fill-gray-900" />
+          <rect x="25.5" y="55.5" width="29" height="11" rx="3" fill="#2563EB" />
+          <rect x="33" y="59.5" width="14" height="3" rx="1.5" fill="white" />
+          <rect x="61" y="59.5" width="18" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="92" y="59.5" width="15" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+        </svg>
+      );
+
+    case 'new-build-buyers':
+    case 'renovation-buyers':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="16" y="8" width="108" height="68" rx="10" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.5" />
+          <rect x="25" y="15" width="16" height="16" rx="4.5" fill={accentColor} fillOpacity="0.18" />
+          <rect x="29" y="19" width="5" height="9" rx="1" stroke={accentColor} strokeWidth="1.3" />
+          <rect x="34" y="22" width="4" height="6" rx="0.8" stroke={accentColor} strokeWidth="1.2" />
+          <rect x="46" y="20.5" width="46" height="4.5" rx="2.25" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="25" y="37" width="26" height="9" rx="2.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="56" y="36.5" width="30" height="10" rx="5" fill="#10B981" fillOpacity="0.16" />
+          <path d="M62 43L65.5 39.5M65.5 39.5H62.8M65.5 39.5V42.2" stroke="#10B981" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="69" y="40" width="11" height="3.2" rx="1.6" fill="#10B981" />
+          <rect x="24" y="54" width="92" height="14" rx="4" className="fill-gray-100 dark:fill-gray-900" />
+          <rect x="25.5" y="55.5" width="44" height="11" rx="3" fill="#2563EB" />
+          <rect x="40" y="59.5" width="15" height="3" rx="1.5" fill="white" />
+          <rect x="82" y="59.5" width="22" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+        </svg>
+      );
+
+    case 'all-buyers':
+    case 'repeat-buyers':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="16" y="14" width="108" height="56" rx="10" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.5" />
+          <rect x="25" y="23" width="17" height="17" rx="5" fill={accentColor} fillOpacity="0.18" />
+          <circle cx="32.2" cy="29.5" r="2.3" stroke={accentColor} strokeWidth="1.4" />
+          <path d="M28.5 35.5C28.5 33.8 30.1 32.8 32.2 32.8C34.3 32.8 35.9 33.8 35.9 35.5" stroke={accentColor} strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M36.5 29.8C37.5 29.8 38.2 30.5 38.2 31.4" stroke={accentColor} strokeWidth="1.3" strokeLinecap="round" />
+          <path d="M37.4 33.4C38.6 33.7 39.4 34.4 39.4 35.5" stroke={accentColor} strokeWidth="1.3" strokeLinecap="round" />
+          <rect x="47" y="29" width="46" height="5" rx="2.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="25" y="48" width="28" height="10" rx="3" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="59" y="47.5" width="32" height="11" rx="5.5" fill="#10B981" fillOpacity="0.16" />
+          <path d="M65.5 54.5L69.5 50.5M69.5 50.5H66.5M69.5 50.5V53.5" stroke="#10B981" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          <rect x="73" y="51.2" width="12" height="3.5" rx="1.75" fill="#10B981" />
+        </svg>
+      );
+
+    case 'buyer-investment-strategy':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="26" y="6" width="88" height="72" rx="9" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.4" />
+          <rect x="34" y="12" width="42" height="4" rx="2" className="fill-gray-700 dark:fill-gray-200" />
+          <circle cx="70" cy="36" r="14" className="stroke-slate-500" strokeWidth="5.5" />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#3B82F6"
+            strokeWidth="5.5"
+            strokeDasharray="55 88"
+            transform="rotate(-90 70 36)"
+          />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#10B981"
+            strokeWidth="5.5"
+            strokeDasharray="17 88"
+            strokeDashoffset="-55"
+            transform="rotate(-90 70 36)"
+          />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#F59E0B"
+            strokeWidth="5.5"
+            strokeDasharray="9 88"
+            strokeDashoffset="-72"
+            transform="rotate(-90 70 36)"
+          />
+          <rect x="61" y="33" width="18" height="5" rx="2" className="fill-gray-800 dark:fill-gray-100" />
+          <circle cx="37" cy="59" r="2" fill="#3B82F6" />
+          <rect x="42" y="57.5" width="28" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="94" y="57.5" width="12" height="3" rx="1.5" className="fill-gray-700 dark:fill-gray-200" />
+          <circle cx="37" cy="67.5" r="2" fill="#10B981" />
+          <rect x="42" y="66" width="32" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="96" y="66" width="10" height="3" rx="1.5" className="fill-gray-700 dark:fill-gray-200" />
+        </svg>
+      );
+
+    case 'buyer-classification':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="26" y="6" width="88" height="72" rx="9" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.4" />
+          <rect x="34" y="12" width="44" height="4" rx="2" className="fill-gray-700 dark:fill-gray-200" />
+          <circle cx="70" cy="36" r="14" stroke="#94A3B8" strokeWidth="5.5" />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#3B82F6"
+            strokeWidth="5.5"
+            strokeDasharray="30 88"
+            strokeDashoffset="-48"
+            transform="rotate(-90 70 36)"
+          />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#10B981"
+            strokeWidth="5.5"
+            strokeDasharray="5 88"
+            strokeDashoffset="-78"
+            transform="rotate(-90 70 36)"
+          />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#A855F7"
+            strokeWidth="5.5"
+            strokeDasharray="4 88"
+            strokeDashoffset="-83"
+            transform="rotate(-90 70 36)"
+          />
+          <circle
+            cx="70"
+            cy="36"
+            r="14"
+            stroke="#EF4444"
+            strokeWidth="5.5"
+            strokeDasharray="4 88"
+            strokeDashoffset="-87"
+            transform="rotate(-90 70 36)"
+          />
+          <rect x="61" y="33" width="18" height="5" rx="2" className="fill-gray-800 dark:fill-gray-100" />
+          <circle cx="37" cy="59" r="2" fill="#94A3B8" />
+          <rect x="42" y="57.5" width="26" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="94" y="57.5" width="12" height="3" rx="1.5" className="fill-gray-700 dark:fill-gray-200" />
+          <circle cx="37" cy="67.5" r="2" fill="#3B82F6" />
+          <rect x="42" y="66" width="30" height="3" rx="1.5" className="fill-gray-400 dark:fill-gray-500" />
+          <rect x="96" y="66" width="10" height="3" rx="1.5" className="fill-gray-700 dark:fill-gray-200" />
+        </svg>
+      );
+
     default:
       return (
         <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">

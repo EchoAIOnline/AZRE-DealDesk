@@ -73,11 +73,25 @@ export const logActivitySchema = z.object({
   request_id: z.uuid().optional(),
 }).strict();
 
+export const getCustomDashboardsSchema = z.object({
+  id: z.union([z.string().min(1).max(128), z.number().int().positive()]).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  is_default: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).default(100),
+  offset: z.number().int().min(0).max(100000).default(0),
+}).strict();
+
 export const dashboardReadTools = [
   {
     name: 'get_dashboard',
-    description: 'Read live AZRE DealDesk Dashboard KPIs, 7-day trends, timeframe metrics (LOIs, agent/owner texts, deals added/removed/declined/canceled), 14-day chart series, recent deals, upcoming follow-up tasks, and recent activity feed.',
+    description: 'Read live AZRE DealDesk Dashboard KPIs, 7-day trends, timeframe metrics (LOIs, agent/owner texts, deals added/removed/declined/canceled), 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, and shared custom dashboards.',
     schema: getDashboardSchema,
+    write: false,
+  },
+  {
+    name: 'get_custom_dashboards',
+    description: 'Read all customized dashboards shared across all DealDesk users, including layout widgets and widget metadata.',
+    schema: getCustomDashboardsSchema,
     write: false,
   },
   {
@@ -145,6 +159,24 @@ async function fetchAllOrgRows(db, table, org, { excludeArchived = true, orderCo
 
 function formatDateOnly(date) {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
+}
+
+export async function executeGetCustomDashboards(db, input) {
+  const args = getCustomDashboardsSchema.parse(input || {});
+  let q = db.from('CustomDashboards').select('*');
+  if (args.id !== undefined) q = q.eq('id', args.id);
+  if (args.name) q = q.ilike('name', `%${args.name.replace(/[\\%_]/g, '\\$&')}%`);
+  if (args.is_default !== undefined) q = q.eq('is_default', args.is_default);
+  const { data, error } = await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
+  if (error) fail('DATABASE_ERROR', 'Failed loading CustomDashboards.');
+  const rows = data || [];
+  return {
+    customDashboards: rows.slice(0, args.limit).map(r => ({
+      ...project('CustomDashboards', r),
+      widgets: parseJson(r.widgets, []),
+    })),
+    next_offset: rows.length > args.limit ? args.offset + args.limit : null,
+  };
 }
 
 export async function executeGetActivityFeed(db, input, org) {
@@ -537,6 +569,24 @@ export async function executeGetDashboard(db, input, org) {
     .slice(0, args.activity_limit)
     .map(r => project('activity_logs', r));
 
+  // 7. Shared Customized Dashboards (visible to all users)
+  let customDashboards = [];
+  try {
+    const { data: cdRows, error: cdError } = await db
+      .from('CustomDashboards')
+      .select('*')
+      .order('id', { ascending: true })
+      .limit(200);
+    if (!cdError && Array.isArray(cdRows)) {
+      customDashboards = cdRows.map(r => ({
+        ...project('CustomDashboards', r),
+        widgets: parseJson(r.widgets, []),
+      }));
+    }
+  } catch {
+    // Gracefully skip if CustomDashboards is unavailable
+  }
+
   return {
     kpis: {
       totalDeals,
@@ -567,6 +617,7 @@ export async function executeGetDashboard(db, input, org) {
     recentDeals,
     upcomingTasks: upcomingTasks.slice(0, args.upcoming_tasks_limit),
     recentActivity,
+    customDashboards,
     usersSummary: {
       totalUsers: usersSummary.length,
       users: usersSummary,

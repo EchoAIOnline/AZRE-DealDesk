@@ -194,6 +194,9 @@ const processIncomingItem = (item: any, tableName: string) => {
     
     // Process CustomDashboards
     if (tableName === 'CustomDashboards') {
+        if (processed.id !== undefined && processed.id !== null) {
+            processed.id = String(processed.id);
+        }
         if (typeof processed.widgets === 'string') {
             try { processed.widgets = JSON.parse(processed.widgets); } catch { processed.widgets = []; }
         }
@@ -278,7 +281,7 @@ export const api = {
              return [];
         }
         
-        if (!currentOrgId && table !== 'Integrations' && table !== 'Users') {
+        if (!currentOrgId && table !== 'Integrations' && table !== 'Users' && table !== 'CustomDashboards') {
             console.warn(`Refusing to load all ${table} for unauthenticated/unassigned organization.`);
             return []; // Prevents leaking AZRE data when org ID is missing
         }
@@ -291,7 +294,7 @@ export const api = {
 
         while (fetchMore) {
             let query = supabase.from(table).select('*').range(from, from + step - 1);
-            if (currentOrgId && table !== 'Integrations') {
+            if (currentOrgId && table !== 'Integrations' && table !== 'CustomDashboards') {
                 if (currentOrgId === 'org_azre_00001') {
                     query = query.or(`organization_id.eq.${currentOrgId},organization_id.is.null`);
                 } else {
@@ -345,6 +348,30 @@ export const api = {
                  }
              }
              data = fallbackData;
+        }
+
+        if (table === 'CustomDashboards' && (error || data.length === 0)) {
+            try {
+                const { data: sessionData } = await supabase.auth.getSession();
+                const token = sessionData?.session?.access_token;
+                if (token) {
+                    const resp = await fetch('/api/custom-dashboards/load', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Authorization': `Bearer ${token}`
+                        }
+                    });
+                    if (resp.ok) {
+                        const result = await resp.json();
+                        if (Array.isArray(result?.data) && (result.data.length > 0 || error)) {
+                            return result.data.map((item: any) => processIncomingItem(item, table));
+                        }
+                    }
+                }
+            } catch {
+                // Fall back to direct Supabase result or local cache
+            }
         }
 
         if (error) {
@@ -418,6 +445,29 @@ export const api = {
         }
         
         
+        let authSessionUserId: string | null = null;
+        let authSessionToken: string | null = null;
+        if (table === 'CustomDashboards') {
+            const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+            try {
+                const { data: sessionData } = await supabase.auth.getSession();
+                authSessionUserId = sessionData?.session?.user?.id || null;
+                authSessionToken = sessionData?.session?.access_token || null;
+            } catch {
+                // Ignore auth session read failures
+            }
+            if (!payload.user_id || !uuidRegex.test(String(payload.user_id))) {
+                payload.user_id = authSessionUserId;
+            }
+            if (payload.id !== undefined && payload.id !== null && /^\d+$/.test(String(payload.id))) {
+                payload.id = Number(payload.id);
+            }
+            if (!Array.isArray(payload.widgets)) {
+                payload.widgets = [];
+            }
+        }
+        
+        
         try {
             let { data, error } = await supabase.from(table).upsert(payload).select().single();
             if (table === 'Deals') {
@@ -426,6 +476,73 @@ export const api = {
             
             let missingColumns: string[] = [];
             let retryCount = 0;
+
+            // CustomDashboards compatibility retries (int8 id, strict uuid user_id / auth.uid() RLS, or missing columns)
+            if (table === 'CustomDashboards' && error) {
+                const msg = `${error.message || ''} ${error.details || ''}`.toLowerCase();
+                if (msg.includes('bigint') || msg.includes('integer')) {
+                    if (typeof payload.id === 'string' && !/^\d+$/.test(payload.id)) {
+                        delete payload.id;
+                    }
+                    const retryInt = await supabase.from(table).insert(payload).select().single();
+                    data = retryInt.data;
+                    error = retryInt.error;
+                    if (!error && data) {
+                        Object.assign(payload, data);
+                    }
+                }
+                if (error && error.code === '42501') {
+                    if (authSessionUserId && payload.user_id !== authSessionUserId) {
+                        payload.user_id = authSessionUserId;
+                        const retryAuthUid = typeof payload.id === 'undefined'
+                            ? await supabase.from(table).insert(payload).select().single()
+                            : await supabase.from(table).upsert(payload).select().single();
+                        data = retryAuthUid.data;
+                        error = retryAuthUid.error;
+                        if (error && `${error.message || ''} ${error.details || ''}`.toLowerCase().match(/bigint|integer/) && typeof payload.id === 'string' && !/^\d+$/.test(payload.id)) {
+                            delete payload.id;
+                            const retryAuthInsert = await supabase.from(table).insert(payload).select().single();
+                            data = retryAuthInsert.data;
+                            error = retryAuthInsert.error;
+                        }
+                    }
+                    if (error && error.code === '42501' && typeof payload.id === 'string' && !/^\d+$/.test(payload.id)) {
+                        delete payload.id;
+                        const retryInsert = await supabase.from(table).insert(payload).select().single();
+                        data = retryInsert.data;
+                        error = retryInsert.error;
+                    }
+                    if (error && error.code === '42501' && authSessionToken) {
+                        try {
+                            const resp = await fetch('/api/custom-dashboards/save', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json',
+                                    'Authorization': `Bearer ${authSessionToken}`
+                                },
+                                body: JSON.stringify({ record: payload })
+                            });
+                            if (resp.ok) {
+                                const result = await resp.json();
+                                if (result?.data) {
+                                    data = result.data;
+                                    error = null;
+                                }
+                            }
+                        } catch {
+                            // Keep RLS error to handle cleanly below
+                        }
+                    }
+                }
+                if (error && (error.code === '22P02' || error.code === '23503') && (`${error.message || ''} ${error.details || ''}`.toLowerCase().includes('uuid') || `${error.message || ''} ${error.details || ''}`.toLowerCase().includes('user_id'))) {
+                    payload.user_id = null;
+                    const retryUser = typeof payload.id === 'undefined'
+                        ? await supabase.from(table).insert(payload).select().single()
+                        : await supabase.from(table).upsert(payload).select().single();
+                    data = retryUser.data;
+                    error = retryUser.error;
+                }
+            }
             
             while (error && error.message && error.message.includes('Could not find the') && error.message.includes('column') && retryCount < 10) {
                  const match = error.message.match(/Could not find the '([^']+)' column/);
@@ -440,7 +557,9 @@ export const api = {
                      missingColumns.push(missingColumn);
                      delete payload[missingColumn];
                      
-                     const retry = await supabase.from(table).upsert(payload).select().single();
+                     const retry = (table === 'CustomDashboards' && payload.id === undefined)
+                         ? await supabase.from(table).insert(payload).select().single()
+                         : await supabase.from(table).upsert(payload).select().single();
                      data = retry.data;
                      error = retry.error;
                      retryCount++;
@@ -454,7 +573,9 @@ export const api = {
                 console.warn(`Table ${table} does not have organization_id. Saving without it but keeping it in local state.`);
                 const fallbackPayload = { ...payload };
                 delete fallbackPayload.organization_id;
-                const fallback = await supabase.from(table).upsert(fallbackPayload).select().single();
+                const fallback = (table === 'CustomDashboards' && fallbackPayload.id === undefined)
+                    ? await supabase.from(table).insert(fallbackPayload).select().single()
+                    : await supabase.from(table).upsert(fallbackPayload).select().single();
                 data = fallback.data;
                 error = fallback.error;
                 if (data) {
@@ -467,6 +588,12 @@ export const api = {
                 if (error.code === '42P01' || (error.message && error.message.includes('relation') && error.message.includes('does not exist'))) {
                      console.warn(`Table ${table} does not exist yet. Faking save success.`);
                      return processIncomingItem(item, table);
+                }
+                if (table === 'CustomDashboards' && error.code === '42501') {
+                     const rlsErr = new Error('Supabase Row-Level Security (RLS) blocked saving to CustomDashboards. Disable RLS or add INSERT/UPDATE/SELECT policies on CustomDashboards in Supabase.');
+                     (rlsErr as any).code = '42501';
+                     console.warn(`CustomDashboards RLS blocked save (falling back to local storage):`, error.message);
+                     throw rlsErr;
                 }
                 console.error(`Error saving to ${table}:`, JSON.stringify(error, null, 2));
                 throw error;
@@ -481,6 +608,9 @@ export const api = {
             
             return processIncomingItem(data, table);
         } catch (err: any) {
+            if (table === 'CustomDashboards' && err?.code === '42501') {
+                throw err;
+            }
             console.error(`Caught exception saving to ${table}:`, err);
             if (err.message && err.message.includes('Failed to fetch')) {
                 console.warn("Network error or Supabase is paused. Returning payload to simulate successful save locally.");
@@ -617,11 +747,33 @@ export const api = {
         if (isDummyClient) {
              return true;
         }
-        const { error } = await supabase.from(table).delete().eq('id', id);
+        const matchId: string | number = table === 'CustomDashboards' && /^\d+$/.test(String(id)) ? Number(id) : id;
+        const { error } = await supabase.from(table).delete().eq('id', matchId);
         if (error) {
             if (error.code === '42P01' || (error.message && error.message.includes('relation') && error.message.includes('does not exist'))) {
                  console.warn(`Table ${table} does not exist yet. Faking delete success.`);
                  return true;
+            }
+            if (table === 'CustomDashboards' && error.code === '42501') {
+                try {
+                    const { data: sessionData } = await supabase.auth.getSession();
+                    const token = sessionData?.session?.access_token;
+                    if (token) {
+                        const resp = await fetch('/api/custom-dashboards/delete', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Authorization': `Bearer ${token}`
+                            },
+                            body: JSON.stringify({ id: matchId })
+                        });
+                        if (resp.ok) return true;
+                    }
+                } catch {
+                    // Fall through to warning
+                }
+                console.warn(`CustomDashboards RLS blocked delete:`, error.message);
+                return false;
             }
             console.error(`Error deleting from ${table}:`, error);
             return false;

@@ -449,6 +449,15 @@ export const fields = {
     twilioAccountSid: text,
     supabaseUrl: text,
   },
+  CustomDashboards: {
+    name: text,
+    user_id: nullableText,
+    user_name: nullableText,
+    widgets: z.array(jsonRecord).max(200),
+    is_default: z.boolean(),
+    createdAt: freeText.nullable(),
+    updatedAt: freeText.nullable(),
+  },
 };
 
 export const tables = Object.keys(fields);
@@ -456,7 +465,7 @@ export const workspaceTables = [
   'JVDeals', 'Wholesalers', 'Brokerages', 'Contacts', 'EmailLists',
   'Campaigns', 'EmailTemplates', 'OfferTemplates', 'sender_emails',
   'activity_logs', 'InboxMessages', 'MarketData', 'Integrations',
-  'OffMarketOfferTextMessageGenerator'
+  'OffMarketOfferTextMessageGenerator', 'CustomDashboards'
 ];
 export const mutableTables = [...tables];
 export const recordTypes = ['Deals', 'JVDeals', 'Buyers', 'Agents', 'Wholesalers', 'OffMarketProperties'];
@@ -486,6 +495,7 @@ export const createSchema = table => {
     InboxMessages: ['contactName'],
     MarketData: ['city', 'state'],
     Integrations: [],
+    CustomDashboards: ['name'],
   }[table] || [];
   return z.object(
     Object.fromEntries(Object.entries(fields[table]).map(([k, v]) => [k, required.includes(k) ? v : v.optional()]))
@@ -512,6 +522,7 @@ export const searchFields = {
   InboxMessages: ['contactName', 'contactPhone', 'contactEmail', 'type', 'direction', 'unread'],
   MarketData: ['city', 'state'],
   Integrations: ['organization'],
+  CustomDashboards: ['name', 'user_id', 'user_name', 'is_default'],
 };
 
 export const searchQueryColumn = {
@@ -534,6 +545,7 @@ export const searchQueryColumn = {
   InboxMessages: 'contactName',
   MarketData: 'city',
   Integrations: 'organization',
+  CustomDashboards: 'name',
 };
 
 const privateColumns = new Set(['organization_id', 'pluginRevision', 'pluginArchiveReason', 'supabaseKey', 'twilioAuthToken', 'mlsApiKey']);
@@ -558,6 +570,7 @@ export const publicFields = {
   InboxMessages: ['id', 'timestamp', ...Object.keys(fields.InboxMessages), 'pluginArchivedAt'],
   MarketData: ['id', ...Object.keys(fields.MarketData), 'pluginArchivedAt'],
   Integrations: ['id', 'created_at', 'updated_at', ...Object.keys(fields.Integrations), 'pluginArchivedAt'],
+  CustomDashboards: ['id', ...Object.keys(fields.CustomDashboards), 'pluginArchivedAt'],
 };
 
 export function project(table, record) {
@@ -593,6 +606,9 @@ export const legacyNullOrgTables = new Set([
 ]);
 
 export function scopeOrgQuery(query, table, org, masterOrg = 'org_azre_00001') {
+  if (table === 'CustomDashboards') {
+    return query;
+  }
   if (org === masterOrg && legacyNullOrgTables.has(table)) {
     return query.or(`organization_id.eq.${org},organization_id.is.null`);
   }

@@ -156,7 +156,7 @@ export const workspaceReadTools = [
   },
   {
     name: 'search_workspace_records',
-    description: 'Search any DealDesk workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, OffMarketOfferTextMessageGenerator). Sensitive credentials are omitted.',
+    description: 'Search any DealDesk workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, OffMarketOfferTextMessageGenerator, CustomDashboards). Sensitive credentials are omitted.',
     schema: z.object({
       table: z.enum(workspaceTables),
       query: z.string().max(200).optional(),
@@ -436,10 +436,10 @@ export const operationalTools = [
     schema: z.object({ record_type: z.enum(recordTypes), record_id: recordId, expected_revision: revision, request_id: z.uuid().optional() }).strict(),
   },
 
-  // Workspace tables CRUD (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, etc.)
+  // Workspace tables CRUD (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, CustomDashboards, etc.)
   {
     name: 'create_workspace_record',
-    description: 'Create a record in any DealDesk CRM workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers).',
+    description: 'Create a record in any DealDesk CRM workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, CustomDashboards).',
     schema: z.object({ table: z.enum(workspaceTables), fields: z.record(z.string(), z.unknown()), request_id: z.uuid().optional() }).strict(),
   },
   {
@@ -471,24 +471,43 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
     return { ...rest, ...project(table, row), _revision: pluginRevision };
   };
 
-  let q = db.from(table).select('*').eq('organization_id', organizationId);
+  const buildBaseQuery = (includeArchivedFilter = true) => {
+    let q = table === 'CustomDashboards'
+      ? db.from(table).select('*')
+      : db.from(table).select('*').eq('organization_id', organizationId);
+    if (includeArchivedFilter && !args.include_archived && table !== 'CustomDashboards') {
+      q = q.is('pluginArchivedAt', null);
+    }
+    return q;
+  };
+
   if (name.startsWith('get_')) {
     const lookupId = args.deal_id ?? args.wholesaler_id ?? args.record_id;
-    const { data, error } = await q.eq('id', lookupId);
+    const { data, error } = await buildBaseQuery(false).eq('id', lookupId);
     if (error) fail('DATABASE_ERROR', 'Database operation failed.');
     if (!data || data.length !== 1) fail('NOT_FOUND', 'Record not found.');
     return { record: expose(data[0]) };
   }
-  if (!args.include_archived) q = q.is('pluginArchivedAt', null);
-  for (const [key, value] of Object.entries(args.filters || {})) {
-    if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', `Unsupported filter "${key}" for ${table}.`);
-    if (value !== undefined) q = q.eq(key, value);
+
+  const applyListFilters = q => {
+    let cur = q;
+    for (const [key, value] of Object.entries(args.filters || {})) {
+      if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', `Unsupported filter "${key}" for ${table}.`);
+      if (value !== undefined) cur = cur.eq(key, value);
+    }
+    if (args.query) {
+      const column = searchQueryColumn[table] || 'name';
+      cur = cur.ilike(column, `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
+    }
+    return cur.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
+  };
+
+  let { data, error } = await applyListFilters(buildBaseQuery(true));
+  if (error && !args.include_archived && String(error.message || '').includes('pluginArchivedAt')) {
+    const retry = await applyListFilters(buildBaseQuery(false));
+    data = retry.data;
+    error = retry.error;
   }
-  if (args.query) {
-    const column = searchQueryColumn[table] || 'name';
-    q = q.ilike(column, `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
-  }
-  const { data, error } = await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
   if (error) fail('DATABASE_ERROR', 'Database operation failed.');
   const rows = data || [];
   return {
@@ -745,6 +764,55 @@ export async function mutate(db, name, input, identity, source = name) {
         source: rpcSource,
         identity,
       });
+    } else if (
+      args.table === 'CustomDashboards' &&
+      ['create_workspace_record', 'update_workspace_record', 'delete_workspace_record'].includes(name) &&
+      ['INVALID_REQUEST', 'TOOL_UNAVAILABLE'].includes(mutationResult.error.code)
+    ) {
+      if (!identity?.session_id || !identity?.sub || !identity?.client_id) {
+        fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+      }
+      const { data: grantRows, error: grantError } = await db
+        .from('PluginOAuthGrants')
+        .select('client_id,operational_writes,enabled')
+        .eq('user_id', identity.sub)
+        .eq('client_id', identity.client_id)
+        .eq('organization_id', HOSTED_ORG)
+        .eq('resource', HOSTED_RESOURCE)
+        .eq('enabled', true)
+        .eq('operational_writes', true);
+      if (grantError || !grantRows?.length) {
+        fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+      }
+      if (name === 'create_workspace_record') {
+        const validated = createSchema('CustomDashboards').parse(args.fields);
+        const now = new Date().toISOString();
+        const insertRow = {
+          organization_id: HOSTED_ORG,
+          user_id: identity.sub,
+          is_default: false,
+          createdAt: now,
+          updatedAt: now,
+          ...validated,
+        };
+        const { data: created, error: insErr } = await db.from('CustomDashboards').insert(insertRow).select('*');
+        if (insErr || !created?.length) fail('DATABASE_ERROR', 'Failed creating CustomDashboards record.');
+        mutationResult = { record: created[0] };
+      } else if (name === 'update_workspace_record') {
+        const validated = patchSchema('CustomDashboards').parse(args.fields);
+        const updateRow = { ...validated, updatedAt: new Date().toISOString() };
+        const { data: updated, error: updErr } = await db.from('CustomDashboards').update(updateRow).eq('id', args.record_id).select('*');
+        if (updErr) fail('DATABASE_ERROR', 'Failed updating CustomDashboards record.');
+        if (!updated?.length) fail('NOT_FOUND', 'CustomDashboards record not found.');
+        mutationResult = { record: updated[0] };
+      } else {
+        const { data: existing, error: findErr } = await db.from('CustomDashboards').select('id').eq('id', args.record_id);
+        if (findErr) fail('DATABASE_ERROR', 'Failed looking up CustomDashboards record.');
+        if (!existing?.length) fail('NOT_FOUND', 'CustomDashboards record not found.');
+        const { error: delErr } = await db.from('CustomDashboards').delete().eq('id', args.record_id);
+        if (delErr) fail('DATABASE_ERROR', 'Failed deleting CustomDashboards record.');
+        mutationResult = { deleted: true, id: args.record_id, table: 'CustomDashboards' };
+      }
     } else {
       const e = new DomainError(mutationResult.error.code, mutationResult.error.message);
       e.details = mutationResult.error.details;

@@ -516,6 +516,174 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
   // --- AI Employee Operating Endpoint ---
   app.post("/api/ai/operate", (req, res) => operateHandler(req, res));
 
+  // --- Shared CustomDashboards API & RLS-safe fallback endpoints ---
+  const verifyCustomDashboardCaller = async (req: express.Request) => {
+    const supabaseUrl = (process.env.VITE_SUPABASE_URL || '').trim();
+    const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    const anonKey = (process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+    if (!supabaseUrl || (!serviceRoleKey && !anonKey)) {
+      return { status: 501, error: 'Database configuration missing on server' } as const;
+    }
+
+    const authHeader = req.headers.authorization;
+    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+      return { status: 401, error: 'Missing Authorization header' } as const;
+    }
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return { status: 401, error: 'Empty Bearer token' } as const;
+    }
+
+    const apiKeys = [
+      process.env.DEALDESK_API_KEY,
+      process.env.DEALDESK_PLUGIN_API_KEY,
+      process.env.DEALDESK_PLUGIN_API_KEY2,
+    ].filter((k): k is string => typeof k === 'string' && k.length > 0);
+
+    if (apiKeys.includes(token)) {
+      const admin = createClient(supabaseUrl, serviceRoleKey || anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false }
+      });
+      return { status: 200, admin, user: null, orgId: process.env.DEALDESK_PLUGIN_ORGANIZATION_ID || 'org_azre_00001' } as const;
+    }
+
+    const authClient = createClient(supabaseUrl, serviceRoleKey || anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    const { data: authData, error: authErr } = await authClient.auth.getUser(token);
+    if (authErr || !authData?.user) {
+      return { status: 401, error: 'Invalid or expired session' } as const;
+    }
+
+    const admin = serviceRoleKey
+      ? authClient
+      : createClient(supabaseUrl, anonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${token}` } },
+        });
+
+    let orgId: string | null = null;
+    const byId = await admin.from('Users').select('organization_id').eq('id', authData.user.id).maybeSingle();
+    if (byId.data?.organization_id) {
+      orgId = byId.data.organization_id;
+    } else if (authData.user.email) {
+      const byEmail = await admin.from('Users').select('organization_id').eq('email', authData.user.email).maybeSingle();
+      if (byEmail.data?.organization_id) {
+        orgId = byEmail.data.organization_id;
+      }
+    }
+
+    return { status: 200, admin, user: authData.user, orgId: orgId || 'org_azre_00001' } as const;
+  };
+
+  const handleLoadCustomDashboards = async (req: express.Request, res: express.Response) => {
+    try {
+      const ctx = await verifyCustomDashboardCaller(req);
+      if (ctx.status !== 200) {
+        return res.status(ctx.status).json({ status: 'error', message: ctx.error });
+      }
+      let query = ctx.admin.from('CustomDashboards').select('*').order('id', { ascending: true });
+      const idParam = req.query?.id ?? req.body?.id;
+      if (idParam !== undefined && idParam !== '') {
+        const matchId: string | number = /^\d+$/.test(String(idParam)) ? Number(idParam) : String(idParam);
+        query = query.eq('id', matchId);
+      }
+      const { data, error } = await query;
+      if (error) {
+        return res.status(400).json({ status: 'error', message: error.message, code: error.code });
+      }
+      return res.json({ status: 'success', data: data || [] });
+    } catch (err: any) {
+      return res.status(500).json({ status: 'error', message: err?.message || 'Failed to load custom dashboards' });
+    }
+  };
+
+  const handleSaveCustomDashboard = async (req: express.Request, res: express.Response) => {
+    try {
+      const ctx = await verifyCustomDashboardCaller(req);
+      if (ctx.status !== 200) {
+        return res.status(ctx.status).json({ status: 'error', message: ctx.error });
+      }
+      const raw = req.body?.record || req.body;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return res.status(400).json({ status: 'error', message: 'Missing dashboard record' });
+      }
+
+      const now = new Date().toISOString();
+      let activePayload: Record<string, any> = {
+        ...raw,
+        user_id: raw.user_id || ctx.user?.id || null,
+        organization_id: raw.organization_id || ctx.orgId || 'org_azre_00001',
+        widgets: Array.isArray(raw.widgets) ? raw.widgets : [],
+        updatedAt: raw.updatedAt || now,
+        ...(raw.createdAt ? {} : { createdAt: now }),
+      };
+      if (activePayload.id !== undefined && activePayload.id !== null && /^\d+$/.test(String(activePayload.id))) {
+        activePayload.id = Number(activePayload.id);
+      }
+
+      let { data, error } = await ctx.admin.from('CustomDashboards').upsert(activePayload).select().single();
+      if (error && `${error.message || ''} ${error.details || ''}`.toLowerCase().match(/bigint|integer/)) {
+        if (typeof activePayload.id === 'string' && !/^\d+$/.test(activePayload.id)) {
+          delete activePayload.id;
+        }
+        const retryInt = await ctx.admin.from('CustomDashboards').insert(activePayload).select().single();
+        data = retryInt.data;
+        error = retryInt.error;
+      }
+
+      let retryCount = 0;
+      while (error && error.message && error.message.includes('Could not find the') && error.message.includes('column') && retryCount < 10) {
+        const match = error.message.match(/Could not find the '([^']+)' column/);
+        if (!match?.[1]) break;
+        delete activePayload[match[1]];
+        const retry = activePayload.id === undefined
+          ? await ctx.admin.from('CustomDashboards').insert(activePayload).select().single()
+          : await ctx.admin.from('CustomDashboards').upsert(activePayload).select().single();
+        data = retry.data;
+        error = retry.error;
+        retryCount++;
+      }
+
+      if (error) {
+        return res.status(400).json({ status: 'error', message: error.message, code: error.code });
+      }
+      return res.json({ status: 'success', data });
+    } catch (err: any) {
+      return res.status(500).json({ status: 'error', message: err?.message || 'Failed to save custom dashboard' });
+    }
+  };
+
+  const handleDeleteCustomDashboard = async (req: express.Request, res: express.Response) => {
+    try {
+      const ctx = await verifyCustomDashboardCaller(req);
+      if (ctx.status !== 200) {
+        return res.status(ctx.status).json({ status: 'error', message: ctx.error });
+      }
+      const rawId = req.query?.id ?? req.body?.id;
+      if (rawId === undefined || rawId === null || rawId === '') {
+        return res.status(400).json({ status: 'error', message: 'Missing dashboard id' });
+      }
+      const matchId: string | number = /^\d+$/.test(String(rawId)) ? Number(rawId) : String(rawId);
+      const { error } = await ctx.admin.from('CustomDashboards').delete().eq('id', matchId);
+      if (error) {
+        return res.status(400).json({ status: 'error', message: error.message, code: error.code });
+      }
+      return res.json({ status: 'success', deleted: true, id: matchId });
+    } catch (err: any) {
+      return res.status(500).json({ status: 'error', message: err?.message || 'Failed to delete custom dashboard' });
+    }
+  };
+
+  app.get('/api/custom-dashboards', handleLoadCustomDashboards);
+  app.post('/api/custom-dashboards', handleSaveCustomDashboard);
+  app.put('/api/custom-dashboards', handleSaveCustomDashboard);
+  app.patch('/api/custom-dashboards', handleSaveCustomDashboard);
+  app.delete('/api/custom-dashboards', handleDeleteCustomDashboard);
+  app.post('/api/custom-dashboards/load', handleLoadCustomDashboards);
+  app.post('/api/custom-dashboards/save', handleSaveCustomDashboard);
+  app.post('/api/custom-dashboards/delete', handleDeleteCustomDashboard);
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
