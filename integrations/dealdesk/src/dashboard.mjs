@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { project, scopeOrgQuery, fail } from './domain.mjs';
-import { DASHBOARD_WIDGET_CATALOG, ZIP_AREA_LABELS } from '../../../shared/dashboardWidgetCatalog.mjs';
+import { DASHBOARD_WIDGET_CATALOG, ZIP_AREA_LABELS, dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 
 const POTENTIAL_STATUSES = new Set([
   'No Offer Made Yet',
@@ -447,10 +447,18 @@ export async function executeGetCustomDashboards(db, input, org = 'org_azre_0000
   if (args.id !== undefined) q = q.eq('id', args.id);
   if (args.name) q = q.ilike('name', `%${args.name.replace(/[\\%_]/g, '\\$&')}%`);
   if (args.is_default !== undefined) q = q.eq('is_default', args.is_default);
-  const { data, error } = await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
+  const { data, error } = args.id !== undefined
+    ? await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit)
+    : await q.order('id', { ascending: true }).limit(1000);
   if (error) fail('DATABASE_ERROR', 'Failed loading CustomDashboards.');
-  const rows = data || [];
-  const pageRows = rows.slice(0, args.limit);
+  const rawRows = data || [];
+  const rows = args.id !== undefined ? rawRows : dedupeCustomDashboards(rawRows);
+  const pageRows = args.id !== undefined
+    ? rows.slice(0, args.limit)
+    : rows.slice(args.offset, args.offset + args.limit);
+  const hasMore = args.id !== undefined
+    ? rows.length > args.limit
+    : rows.length > args.offset + args.limit;
 
   let snapshot = null;
   if (args.include_data) {
@@ -467,7 +475,7 @@ export async function executeGetCustomDashboards(db, input, org = 'org_azre_0000
       };
     }),
     ...(snapshot ? { widgetCatalog: snapshot.widgetCatalog, dispositionMetrics: snapshot.dispositionMetrics } : {}),
-    next_offset: rows.length > args.limit ? args.offset + args.limit : null,
+    next_offset: hasMore ? args.offset + args.limit : null,
   };
 }
 
@@ -909,7 +917,8 @@ async function computeDashboardSnapshot(db, input, org) {
       .order('id', { ascending: true })
       .limit(200);
     if (!cdError && Array.isArray(cdRows)) {
-      customDashboards = cdRows.map(r => {
+      const dedupedRows = dedupeCustomDashboards(cdRows);
+      customDashboards = dedupedRows.map(r => {
         const rawWidgets = parseJson(r.widgets, []);
         for (const w of Array.isArray(rawWidgets) ? rawWidgets : []) {
           const wt = w?.widgetType || w?.type;

@@ -5,6 +5,7 @@ import { zillow, sendEmail, geminiComps, geminiChat } from "../mcp.js";
 import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations/dealdesk/src/zillow.mjs";
 import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
+import { dedupeCustomDashboards } from "../../shared/dashboardWidgetCatalog.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
@@ -280,14 +281,17 @@ export default async function handler(req: any, res: any) {
               return q.order("id", { ascending: true });
             },
             filters: combinedFilters,
-            offset,
-            limit,
+            offset: table === "CustomDashboards" && id === undefined ? 0 : offset,
+            limit: table === "CustomDashboards" && id === undefined ? 1000 : limit,
             onError: err => {
               queryErr = err;
               throw new DomainError("DATABASE_ERROR", err?.message || "Database query failed.");
             },
           });
-          result = sanitizeData(table, rows);
+          const rawFiltered = table === "CustomDashboards" && id === undefined
+            ? dedupeCustomDashboards(rows).slice(offset, offset + limit)
+            : rows;
+          result = sanitizeData(table, rawFiltered);
           error = queryErr;
           break;
         }
@@ -299,12 +303,20 @@ export default async function handler(req: any, res: any) {
             if (v !== undefined) query = query.eq(k, v);
           }
         }
-        if (typeof body.limit === "number" && body.limit > 0) {
+        if (typeof body.limit === "number" && body.limit > 0 && !(table === "CustomDashboards" && id === undefined)) {
           const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;
           query = query.range(offset, offset + Math.min(body.limit, 500) - 1);
         }
         const readResponse = await query;
-        result = sanitizeData(table, readResponse.data);
+        let rawReadData = readResponse.data;
+        if (table === "CustomDashboards" && id === undefined && Array.isArray(rawReadData)) {
+          rawReadData = dedupeCustomDashboards(rawReadData);
+          if (typeof body.limit === "number" && body.limit > 0) {
+            const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;
+            rawReadData = rawReadData.slice(offset, offset + Math.min(body.limit, 500));
+          }
+        }
+        result = sanitizeData(table, rawReadData);
         error = readResponse.error;
         break;
       }

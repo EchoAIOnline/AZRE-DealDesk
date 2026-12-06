@@ -22,6 +22,7 @@ import {
 import { validateZillowUrl, mapZillow, safeZillowData } from '../src/zillow.mjs';
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
 import { createUserDirect } from '../src/users.mjs';
+import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 
 const contactMoveTables = ['Buyers', 'Agents', 'Wholesalers'];
 const noteFieldFor = table => (table === 'Deals' || table === 'JVDeals' ? 'logs' : table === 'OffMarketProperties' ? 'Notes' : 'notes');
@@ -448,6 +449,28 @@ export async function executeOperation(db, input, config) {
   if (req.action === 'read') {
     for (const key of Object.keys(req.filters || {})) {
       if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', 'Unsupported filter.');
+    }
+    if (isCustomDashboards && req.id === undefined) {
+      const { rows } = await runFilteredQuery({
+        buildQuery: () => {
+          let q = scoped(db, table, org);
+          if (req.query) {
+            const column = searchQueryColumn[table] || 'name';
+            q = q.ilike(column, `%${req.query.replace(/[\\%_]/g, '\\$&')}%`);
+          }
+          return q.order('id', { ascending: true });
+        },
+        filters: req.filters || {},
+        offset: 0,
+        limit: 1000,
+        onError: error => checkDb({ data: null, error }),
+      });
+      const deduped = dedupeCustomDashboards(rows);
+      const pageRows = deduped.slice(req.offset, req.offset + req.limit);
+      return {
+        records: pageRows.map(r => expose(table, r)),
+        next_offset: deduped.length > req.offset + req.limit ? req.offset + req.limit : null,
+      };
     }
     const { rows, hasMore } = await runFilteredQuery({
       buildQuery: () => {

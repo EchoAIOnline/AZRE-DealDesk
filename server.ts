@@ -8,6 +8,7 @@ import { timingSafeEqual } from "node:crypto";
 import { makeHandler as makeDealDeskPluginHandler } from "./integrations/dealdesk/backend/handler.mjs";
 import { makeHostedHandler, resourceMetadata } from "./integrations/dealdesk/backend/hosted.mjs";
 import { executeGetDashboardWidgets, hydrateCustomDashboardWidgets } from "./integrations/dealdesk/src/dashboard.mjs";
+import { dedupeCustomDashboards } from "./shared/dashboardWidgetCatalog.mjs";
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
@@ -619,7 +620,8 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
       if (error) {
         return res.status(400).json({ status: 'error', message: error.message, code: error.code });
       }
-      const rows = data || [];
+      const rawRows = data || [];
+      const rows = (idParam !== undefined && idParam !== '') ? rawRows : dedupeCustomDashboards(rawRows);
       if (!includeData) {
         return res.json({ status: 'success', data: rows });
       }

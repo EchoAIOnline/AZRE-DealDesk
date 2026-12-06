@@ -397,3 +397,58 @@ export const DASHBOARD_WIDGET_CATALOG = [
     minHeight: 340,
   },
 ];
+
+export function getDashboardDedupeKey(d) {
+  if (d && d.is_default) return '__default__';
+  const name = String(d?.name || '').trim().toLowerCase();
+  if (name) return `name:${name}`;
+  return `id:${String(d?.id ?? '')}`;
+}
+
+export function dedupeCustomDashboards(rows) {
+  if (!Array.isArray(rows) || rows.length <= 1) return Array.isArray(rows) ? rows : [];
+  const widgetCount = d => {
+    const raw = d?.widgets;
+    if (Array.isArray(raw)) return raw.length;
+    if (typeof raw === 'string') {
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.length : 0;
+      } catch {
+        return 0;
+      }
+    }
+    return 0;
+  };
+  const updatedMs = d => {
+    const ts = d?.updatedAt || d?.createdAt;
+    if (!ts) return 0;
+    const ms = new Date(ts).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const key = getDashboardDedupeKey(row);
+    const list = groups.get(key) || [];
+    list.push(row);
+    groups.set(key, list);
+  }
+  const deduped = [];
+  for (const group of groups.values()) {
+    if (group.length === 1) {
+      deduped.push(group[0]);
+      continue;
+    }
+    const sorted = [...group].sort((a, b) => {
+      const widgetDiff = widgetCount(b) - widgetCount(a);
+      if (widgetDiff !== 0) return widgetDiff;
+      const timeDiff = updatedMs(b) - updatedMs(a);
+      if (timeDiff !== 0) return timeDiff;
+      return String(a?.id ?? '').localeCompare(String(b?.id ?? ''), undefined, { numeric: true });
+    });
+    deduped.push(sorted[0]);
+  }
+  return deduped;
+}
+

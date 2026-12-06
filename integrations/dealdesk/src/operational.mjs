@@ -18,6 +18,7 @@ import {
   DomainError,
   fail,
 } from './domain.mjs';
+import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 import {
   offMarketPropertyCreateSchema,
   offMarketPropertyPatchSchema,
@@ -490,7 +491,7 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
     return { record: expose(data[0]) };
   }
 
-  const applyListFilters = q => {
+  const applyListFilters = (q, withRange = true) => {
     let cur = q;
     for (const [key, value] of Object.entries(args.filters || {})) {
       if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', `Unsupported filter "${key}" for ${table}.`);
@@ -500,20 +501,29 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
       const column = searchQueryColumn[table] || 'name';
       cur = cur.ilike(column, `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
     }
-    return cur.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
+    cur = cur.order('id', { ascending: true });
+    return withRange ? cur.range(args.offset, args.offset + args.limit) : cur.limit(1000);
   };
 
-  let { data, error } = await applyListFilters(buildBaseQuery(true));
+  let { data, error } = await applyListFilters(buildBaseQuery(true), table !== 'CustomDashboards');
   if (error && !args.include_archived && String(error.message || '').includes('pluginArchivedAt')) {
-    const retry = await applyListFilters(buildBaseQuery(false));
+    const retry = await applyListFilters(buildBaseQuery(false), table !== 'CustomDashboards');
     data = retry.data;
     error = retry.error;
   }
   if (error) fail('DATABASE_ERROR', 'Database operation failed.');
-  const rows = data || [];
+  const rawRows = data || [];
+  if (table === 'CustomDashboards') {
+    const deduped = dedupeCustomDashboards(rawRows);
+    const pageRows = deduped.slice(args.offset, args.offset + args.limit);
+    return {
+      records: pageRows.map(expose),
+      next_offset: deduped.length > args.offset + args.limit ? args.offset + args.limit : null,
+    };
+  }
   return {
-    records: rows.slice(0, args.limit).map(expose),
-    next_offset: rows.length > args.limit ? args.offset + args.limit : null,
+    records: rawRows.slice(0, args.limit).map(expose),
+    next_offset: rawRows.length > args.limit ? args.offset + args.limit : null,
   };
 }
 

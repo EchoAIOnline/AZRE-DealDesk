@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
 import { executeGetDashboardWidgets, hydrateCustomDashboardWidgets } from '../integrations/dealdesk/src/dashboard.mjs';
+import { dedupeCustomDashboards } from '../shared/dashboardWidgetCatalog.mjs';
 
 function keysEqual(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
@@ -110,7 +111,8 @@ export default async function handler(req: any, res: any) {
       if (error) {
         return res.status(400).json({ status: 'error', message: error.message, code: error.code });
       }
-      const rows = data || [];
+      const rawRows = data || [];
+      const rows = (idParam !== undefined && idParam !== '') ? rawRows : dedupeCustomDashboards(rawRows);
       if (!includeData) {
         return res.status(200).json({ status: 'success', data: rows });
       }
