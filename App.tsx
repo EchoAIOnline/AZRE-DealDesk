@@ -446,6 +446,7 @@ export default function App() {
                         minBedrooms: 0, minBathrooms: 0, notes: '' 
                     },
                     notes: notes,
+                    projectTracker: Array.isArray(b.projectTracker) ? b.projectTracker : [],
                     nextFollowUpDate: b.nextFollowUpDate ? String(b.nextFollowUpDate).split('T')[0] : null,
                     lastContactDate: b.lastContactDate ? String(b.lastContactDate).split('T')[0] : null,
                 };

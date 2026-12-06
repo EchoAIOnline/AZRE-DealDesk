@@ -175,6 +175,20 @@ const processIncomingItem = (item: any, tableName: string) => {
             processed.socialMediaLinks = [];
         }
         processed.website = processed.website || '';
+        const rawProjectTracker = processed['Project Tracker'] ?? processed.projectTracker;
+        if (typeof rawProjectTracker === 'string') {
+            try {
+                const parsed = JSON.parse(rawProjectTracker);
+                processed.projectTracker = Array.isArray(parsed) ? parsed : [];
+            } catch {
+                processed.projectTracker = [];
+            }
+        } else if (Array.isArray(rawProjectTracker)) {
+            processed.projectTracker = rawProjectTracker;
+        } else {
+            processed.projectTracker = [];
+        }
+        delete processed['Project Tracker'];
     }
 
     // Process Agents
@@ -423,6 +437,22 @@ export const api = {
                 payload.socialMediaLinks = links;
             }
             delete payload.socialMedia;
+            const rawProjectTracker = payload.projectTracker ?? payload['Project Tracker'];
+            if (rawProjectTracker !== undefined) {
+                let normalizedProjects: any[] = [];
+                if (Array.isArray(rawProjectTracker)) {
+                    normalizedProjects = rawProjectTracker;
+                } else if (typeof rawProjectTracker === 'string') {
+                    try {
+                        const parsed = JSON.parse(rawProjectTracker);
+                        if (Array.isArray(parsed)) normalizedProjects = parsed;
+                    } catch {
+                        normalizedProjects = [];
+                    }
+                }
+                payload['Project Tracker'] = normalizedProjects;
+            }
+            delete payload.projectTracker;
         }
         
         if (table === 'Deals' || table === 'JVDeals') {
@@ -657,6 +687,22 @@ export const api = {
                     payload.socialMediaLinks = links;
                 }
                 delete payload.socialMedia;
+                const rawProjectTracker = payload.projectTracker ?? payload['Project Tracker'];
+                if (rawProjectTracker !== undefined) {
+                    let normalizedProjects: any[] = [];
+                    if (Array.isArray(rawProjectTracker)) {
+                        normalizedProjects = rawProjectTracker;
+                    } else if (typeof rawProjectTracker === 'string') {
+                        try {
+                            const parsed = JSON.parse(rawProjectTracker);
+                            if (Array.isArray(parsed)) normalizedProjects = parsed;
+                        } catch {
+                            normalizedProjects = [];
+                        }
+                    }
+                    payload['Project Tracker'] = normalizedProjects;
+                }
+                delete payload.projectTracker;
             }
             if (table === 'Deals' || table === 'JVDeals') {
                 if (payload.interestedBuyers && typeof payload.interestedBuyers === 'object') {

@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { X, Save, Building, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2 } from 'lucide-react';
-import { Buyer, BuyBox, Deal, User as UserType } from '../../types';
+import { X, Save, Building, Building2, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2, Calendar, Pencil } from 'lucide-react';
+import { Buyer, BuyBox, BuyerProject, Deal, User as UserType } from '../../types';
 import { formatPhoneNumber, getLogTimestamp, parseNumberFromCurrency, formatCurrency, calculateDaysRemaining, serverFunctions, processPhotoUrl, loadGoogleMapsScript } from '../../services/utils';
 import { COUNTIES, SUB_MARKETS, ATLANTA_NEIGHBORHOODS, GOOGLE_MAPS_API_KEY } from '../../constants';
 import { ModalFooter, NavigationArrows, UnsavedChangesModal } from '../Shared/ModalComponents';
@@ -43,7 +43,8 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
             ...b,
             website: b.website || '',
             socialMedia: smText,
-            socialMediaLinks: smLinks
+            socialMediaLinks: smLinks,
+            projectTracker: Array.isArray(b.projectTracker) ? b.projectTracker : []
         };
     }, []);
 
@@ -82,6 +83,15 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
     // Existing Buyer Lookup State
     const [nameSuggestions, setNameSuggestions] = useState<Buyer[]>([]);
     const [showNameSuggestions, setShowNameSuggestions] = useState(false);
+
+    // Project Tracker State
+    const [projectStatusToggle, setProjectStatusToggle] = useState<'Pre-Construction' | 'Active Listing' | 'Sold Property'>('Sold Property');
+    const [projectAddress, setProjectAddress] = useState('');
+    const [projectBoughtFor, setProjectBoughtFor] = useState<number>(0);
+    const [projectSoldFor, setProjectSoldFor] = useState<number>(0);
+    const [projectYearBuild, setProjectYearBuild] = useState<string>('');
+    const [projectSoldDate, setProjectSoldDate] = useState('');
+    const [editingProject, setEditingProject] = useState<BuyerProject | null>(null);
     
     // Map State
     // Removed JS API refs and effects to use iframe instead
@@ -100,6 +110,13 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         setWidgetValue("");
         setIsUploadingPhoto(false);
         setShowNameSuggestions(false);
+        setProjectStatusToggle('Sold Property');
+        setProjectAddress('');
+        setProjectBoughtFor(0);
+        setProjectSoldFor(0);
+        setProjectYearBuild('');
+        setProjectSoldDate('');
+        setEditingProject(null);
     }, [buyer.id, getInitialBuyerData]);
 
     const { triggerSave, showSavedNotification, setShowSavedNotification, showErrorNotification, errorMessage,  handleAutoSave: hookHandleAutoSave } = useAutoSave({
@@ -234,8 +251,113 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         }
     };
 
+    const formatProjectDate = (dateStr?: string | null): string => {
+        if (!dateStr) return '';
+        const trimmed = String(dateStr).trim();
+        if (!trimmed) return '';
+
+        const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+        if (isoMatch) {
+            const [, y, m, d] = isoMatch;
+            return `${m.padStart(2, '0')}/${d.padStart(2, '0')}/${y}`;
+        }
+
+        const mdyMatch = trimmed.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
+        if (mdyMatch) {
+            let [, m, d, y] = mdyMatch;
+            if (y.length === 2) {
+                const yrNum = Number(y);
+                y = `${yrNum >= 70 ? '19' : '20'}${y}`;
+            }
+            return `${m.padStart(2, '0')}/${d.padStart(2, '0')}/${y}`;
+        }
+
+        const digitsOnly = trimmed.replace(/\D/g, '');
+        if (digitsOnly.length === 8 && /^\d{8}$/.test(trimmed)) {
+            const firstFour = Number(digitsOnly.slice(0, 4));
+            if (firstFour >= 1900 && firstFour <= 2100) {
+                return `${digitsOnly.slice(4, 6)}/${digitsOnly.slice(6, 8)}/${digitsOnly.slice(0, 4)}`;
+            }
+            return `${digitsOnly.slice(0, 2)}/${digitsOnly.slice(2, 4)}/${digitsOnly.slice(4, 8)}`;
+        }
+
+        const parsed = new Date(trimmed);
+        if (!Number.isNaN(parsed.getTime())) {
+            const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+            const dd = String(parsed.getDate()).padStart(2, '0');
+            const yyyy = parsed.getFullYear();
+            return `${mm}/${dd}/${yyyy}`;
+        }
+
+        return trimmed;
+    };
+
+    const toIsoDateInputValue = (dateStr?: string | null): string => {
+        const formatted = formatProjectDate(dateStr);
+        const match = formatted.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+        if (match) return `${match[3]}-${match[1]}-${match[2]}`;
+        return '';
+    };
+
+    const handleAddProject = () => {
+        const trimmedAddress = projectAddress.trim();
+        if (!trimmedAddress) return;
+        const parsedYear = parseInt(projectYearBuild.replace(/\D/g, ''), 10);
+        const newProject: BuyerProject = {
+            id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            status: projectStatusToggle,
+            address: trimmedAddress,
+            boughtFor: Number(projectBoughtFor) || 0,
+            soldFor: Number(projectSoldFor) || 0,
+            ...(parsedYear > 0 ? { yearBuild: parsedYear } : {}),
+            soldDate: formatProjectDate(projectSoldDate),
+            createdAt: new Date().toISOString(),
+        };
+        const updatedProjects = [newProject, ...(formDataRef.current.projectTracker || [])];
+        updateAndSave({ projectTracker: updatedProjects });
+        setProjectAddress('');
+        setProjectBoughtFor(0);
+        setProjectSoldFor(0);
+        setProjectYearBuild('');
+        setProjectSoldDate('');
+    };
+
+    const handleSaveEditedProject = () => {
+        if (!editingProject || !editingProject.address.trim()) return;
+        const parsedYear = Number(editingProject.yearBuild);
+        const updatedProjects = (formDataRef.current.projectTracker || []).map((p) =>
+            p.id === editingProject.id
+                ? {
+                      ...editingProject,
+                      address: editingProject.address.trim(),
+                      boughtFor: Number(editingProject.boughtFor) || 0,
+                      soldFor: Number(editingProject.soldFor) || 0,
+                      yearBuild: parsedYear > 0 ? parsedYear : undefined,
+                      soldDate: formatProjectDate(editingProject.soldDate),
+                  }
+                : p
+        );
+        updateAndSave({ projectTracker: updatedProjects });
+        setEditingProject(null);
+    };
+
+    const handleDeleteProject = (projectId: string) => {
+        const updatedProjects = (formDataRef.current.projectTracker || []).filter((p) => p.id !== projectId);
+        updateAndSave({ projectTracker: updatedProjects });
+        setEditingProject(null);
+    };
+
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (editingProject) {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setEditingProject(null);
+                }
+                return;
+            }
+
             if (showUnsavedWarning) {
                  if (['ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) {
                     e.preventDefault();
@@ -302,7 +424,7 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
 
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [formData, showUnsavedWarning, warningSelectedOption, triggerSave, onClose, pendingNavigation, hasNext, hasPrevious, onNavigate]);
+    }, [formData, editingProject, showUnsavedWarning, warningSelectedOption, triggerSave, onClose, pendingNavigation, hasNext, hasPrevious, onNavigate]);
 
     const togglePropertyType = (type: string) => {
         const currentTypes = formData.buyBox.propertyTypes || [];
@@ -1098,6 +1220,304 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                             </div>
                         </section>
 
+                        {/* Project Tracker Section */}
+                        <section className="bg-gray-50 dark:bg-gray-800/40 rounded-xl p-5 sm:p-6 border border-gray-200 dark:border-gray-700/60 space-y-5">
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 pb-3">
+                                <div className="flex items-center gap-2">
+                                    <Building2 size={15} className="text-blue-600 dark:text-blue-400" />
+                                    <h3 className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
+                                        Project Tracker
+                                    </h3>
+                                    {(formData.projectTracker?.length || 0) > 0 && (
+                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                            {formData.projectTracker?.length}
+                                        </span>
+                                    )}
+                                </div>
+
+                                <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-sm">
+                                    {(['Pre-Construction', 'Active Listing', 'Sold Property'] as const).map((statusOption) => {
+                                        const isActive = projectStatusToggle === statusOption;
+                                        return (
+                                            <button
+                                                key={statusOption}
+                                                type="button"
+                                                onClick={() => setProjectStatusToggle(statusOption)}
+                                                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                                                    isActive
+                                                        ? statusOption === 'Pre-Construction'
+                                                            ? 'bg-amber-600 text-white shadow-sm'
+                                                            : statusOption === 'Active Listing'
+                                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                                : 'bg-blue-600 text-white shadow-sm'
+                                                        : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                                }`}
+                                            >
+                                                {statusOption}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Project Entry Form */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(190px,2fr)_minmax(115px,1fr)_minmax(115px,1fr)_minmax(96px,0.85fr)_minmax(140px,1.1fr)_auto] gap-3 items-end">
+                                <div className="sm:col-span-2 lg:col-span-1">
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold whitespace-nowrap">
+                                        Address
+                                    </label>
+                                    <input
+                                        type="text"
+                                        className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                        placeholder="e.g. 372 Karen Dr, Alpharetta, GA 30009"
+                                        value={projectAddress}
+                                        onChange={(e) => setProjectAddress(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAddProject();
+                                            }
+                                        }}
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold whitespace-nowrap">
+                                        Bought For
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-2.5 text-gray-400 text-sm">$</span>
+                                        <input
+                                            type="text"
+                                            className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pl-6 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                            placeholder="0"
+                                            value={projectBoughtFor ? formatCurrency(projectBoughtFor).replace('$', '') : ''}
+                                            onChange={(e) => setProjectBoughtFor(parseNumberFromCurrency(e.target.value))}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleAddProject();
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold whitespace-nowrap">
+                                        {projectStatusToggle === 'Active Listing' ? 'For Sale For' : 'Sold For'}
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-2.5 text-gray-400 text-sm">$</span>
+                                        <input
+                                            type="text"
+                                            className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pl-6 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                            placeholder="0"
+                                            value={projectSoldFor ? formatCurrency(projectSoldFor).replace('$', '') : ''}
+                                            onChange={(e) => setProjectSoldFor(parseNumberFromCurrency(e.target.value))}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleAddProject();
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold whitespace-nowrap">
+                                        Year Build
+                                    </label>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={4}
+                                        className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                        placeholder="2025"
+                                        value={projectYearBuild}
+                                        onChange={(e) => setProjectYearBuild(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleAddProject();
+                                            }
+                                        }}
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold whitespace-nowrap">
+                                        Sold Date
+                                    </label>
+                                    <div className="relative">
+                                        <input
+                                            type="text"
+                                            inputMode="numeric"
+                                            className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pr-9 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none tabular-nums"
+                                            placeholder="mm/dd/yyyy"
+                                            value={projectSoldDate}
+                                            onChange={(e) => setProjectSoldDate(e.target.value)}
+                                            onPaste={(e) => {
+                                                const pasted = e.clipboardData?.getData('text');
+                                                if (pasted) {
+                                                    e.preventDefault();
+                                                    setProjectSoldDate(formatProjectDate(pasted));
+                                                }
+                                            }}
+                                            onBlur={() => {
+                                                if (projectSoldDate.trim()) {
+                                                    setProjectSoldDate(formatProjectDate(projectSoldDate));
+                                                }
+                                            }}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleAddProject();
+                                                }
+                                            }}
+                                        />
+                                        <div
+                                            title="Pick date"
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-blue-500 transition-colors cursor-pointer"
+                                        >
+                                            <Calendar size={15} />
+                                            <input
+                                                type="date"
+                                                aria-label="Pick Sold Date"
+                                                value={toIsoDateInputValue(projectSoldDate)}
+                                                onChange={(e) => setProjectSoldDate(formatProjectDate(e.target.value))}
+                                                className="absolute inset-0 opacity-0 cursor-pointer"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="sm:col-span-2 lg:col-span-1">
+                                    <button
+                                        type="button"
+                                        onClick={handleAddProject}
+                                        disabled={!projectAddress.trim()}
+                                        className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-gray-300 dark:disabled:bg-gray-700 disabled:cursor-not-allowed text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-1.5 shadow-sm whitespace-nowrap"
+                                    >
+                                        <Plus size={16} /> Add Property
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Property Cards Vertical List */}
+                            {(formData.projectTracker?.length || 0) > 0 ? (
+                                <div className="space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                                            Properties ({formData.projectTracker?.length}) · Click a card to edit
+                                        </span>
+                                    </div>
+
+                                    <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar">
+                                        {(formData.projectTracker || []).map((project) => {
+                                            const isActiveListing = project.status === 'Active Listing';
+                                            const acquisitionBasisPct =
+                                                project.boughtFor > 0 && project.soldFor > 0
+                                                    ? ((project.boughtFor / project.soldFor) * 100).toFixed(1)
+                                                    : null;
+                                            return (
+                                                <button
+                                                    key={project.id}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setEditingProject({
+                                                            ...project,
+                                                            soldDate: formatProjectDate(project.soldDate),
+                                                        })
+                                                    }
+                                                    className="w-full rounded-xl bg-white dark:bg-gray-900/90 border border-gray-200 dark:border-gray-700 hover:border-blue-500/70 p-4 shadow-sm hover:shadow-md transition-all cursor-pointer group text-left"
+                                                >
+                                                    <div className="flex flex-wrap items-start justify-between gap-2">
+                                                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                                            <Home size={16} className="text-gray-400 shrink-0 mt-0.5" />
+                                                            <p className="text-sm font-bold text-gray-900 dark:text-white leading-snug break-words">
+                                                                {project.address}
+                                                            </p>
+                                                        </div>
+                                                        <div className="flex items-center gap-3 shrink-0">
+                                                            <span
+                                                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                                                    project.status === 'Pre-Construction'
+                                                                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                                                                        : isActiveListing
+                                                                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                                                                            : 'bg-blue-600/15 text-blue-600 dark:text-blue-400 border-blue-500/30'
+                                                                }`}
+                                                            >
+                                                                {project.status}
+                                                            </span>
+                                                            <span className="text-gray-400 group-hover:text-blue-500 transition-colors flex items-center gap-1 text-[11px] font-medium">
+                                                                <Pencil size={12} /> Edit
+                                                            </span>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-3 mt-3 border-t border-gray-100 dark:border-gray-800">
+                                                        <div>
+                                                            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                                                Bought For
+                                                            </span>
+                                                            <span className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                                                                {project.boughtFor ? formatCurrency(project.boughtFor) : 'Not Set'}
+                                                            </span>
+                                                        </div>
+                                                        <div>
+                                                            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                                                {isActiveListing ? 'For Sale For' : 'Sold For'}
+                                                            </span>
+                                                            <span className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                                                                {project.soldFor ? formatCurrency(project.soldFor) : 'Not Set'}
+                                                            </span>
+                                                        </div>
+                                                        <div>
+                                                            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                                                Year Build
+                                                            </span>
+                                                            <span className="text-sm font-bold text-gray-900 dark:text-white tabular-nums">
+                                                                {project.yearBuild ? project.yearBuild : 'Not Set'}
+                                                            </span>
+                                                        </div>
+                                                        <div>
+                                                            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1">
+                                                                <Calendar size={11} /> Sold Date
+                                                            </span>
+                                                            <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 tabular-nums">
+                                                                {project.soldDate ? formatProjectDate(project.soldDate) : 'Not Set'}
+                                                            </span>
+                                                        </div>
+                                                        <div className="col-span-2 sm:col-span-1 sm:text-right">
+                                                            <span className="block text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                                                                Acquisition Basis
+                                                            </span>
+                                                            <span
+                                                                className={`text-sm font-bold tabular-nums ${
+                                                                    acquisitionBasisPct !== null
+                                                                        ? 'text-blue-600 dark:text-blue-400'
+                                                                        : 'text-gray-400 dark:text-gray-500'
+                                                                }`}
+                                                            >
+                                                                {acquisitionBasisPct !== null ? `${acquisitionBasisPct}%` : 'Not Set'}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-center text-xs text-gray-500 dark:text-gray-400">
+                                    No projects entered yet. Fill out the fields above and click <span className="font-semibold text-gray-700 dark:text-gray-200">Add Property</span> to create a project card.
+                                </div>
+                            )}
+                        </section>
+
                          <section className="space-y-4">
                              <h3 className="text-xs font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-700 pb-2 flex items-center gap-2">
                                 <User size={14}/> About The Investor
@@ -1321,6 +1741,264 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                         if (onOpenDeal) onOpenDeal(deal);
                     }}
                 />
+            )}
+
+            {editingProject && (
+                <div
+                    className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-[180] animate-in fade-in"
+                    onClick={() => setEditingProject(null)}
+                >
+                    <div
+                        className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-6 py-4 bg-gray-50 dark:bg-gray-800/80 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                                <Building2 size={18} className="text-blue-600 dark:text-blue-400" />
+                                <h3 className="text-base font-bold text-gray-900 dark:text-white">Edit Project</h3>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditingProject(null)}
+                                className="p-1.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+                            >
+                                <X size={18} />
+                            </button>
+                        </div>
+
+                        <div className="p-6 space-y-4">
+                            <div>
+                                <label className="text-xs text-gray-500 block mb-1.5 uppercase font-bold">
+                                    Listing Status
+                                </label>
+                                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+                                    {(['Pre-Construction', 'Active Listing', 'Sold Property'] as const).map((statusOption) => {
+                                        const isActive = editingProject.status === statusOption;
+                                        return (
+                                            <button
+                                                key={statusOption}
+                                                type="button"
+                                                onClick={() =>
+                                                    setEditingProject((prev) =>
+                                                        prev ? { ...prev, status: statusOption } : prev
+                                                    )
+                                                }
+                                                className={`py-2 px-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                                                    isActive
+                                                        ? statusOption === 'Pre-Construction'
+                                                            ? 'bg-amber-600 text-white shadow-sm'
+                                                            : statusOption === 'Active Listing'
+                                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                                : 'bg-blue-600 text-white shadow-sm'
+                                                        : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                                                }`}
+                                            >
+                                                {statusOption}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="text-xs text-gray-500 block mb-1 uppercase font-bold">
+                                    Address
+                                </label>
+                                <input
+                                    type="text"
+                                    className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                    placeholder="Enter property address..."
+                                    value={editingProject.address}
+                                    onChange={(e) =>
+                                        setEditingProject((prev) =>
+                                            prev ? { ...prev, address: e.target.value } : prev
+                                        )
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleSaveEditedProject();
+                                        }
+                                    }}
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold">
+                                        Bought For
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-2.5 text-gray-400 text-sm">$</span>
+                                        <input
+                                            type="text"
+                                            className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pl-6 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                            placeholder="0"
+                                            value={editingProject.boughtFor ? formatCurrency(editingProject.boughtFor).replace('$', '') : ''}
+                                            onChange={(e) =>
+                                                setEditingProject((prev) =>
+                                                    prev
+                                                        ? { ...prev, boughtFor: parseNumberFromCurrency(e.target.value) }
+                                                        : prev
+                                                )
+                                            }
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleSaveEditedProject();
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold">
+                                        {editingProject.status === 'Active Listing' ? 'For Sale For' : 'Sold For'}
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-2.5 text-gray-400 text-sm">$</span>
+                                        <input
+                                            type="text"
+                                            className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pl-6 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                            placeholder="0"
+                                            value={editingProject.soldFor ? formatCurrency(editingProject.soldFor).replace('$', '') : ''}
+                                            onChange={(e) =>
+                                                setEditingProject((prev) =>
+                                                    prev
+                                                        ? { ...prev, soldFor: parseNumberFromCurrency(e.target.value) }
+                                                        : prev
+                                                )
+                                            }
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleSaveEditedProject();
+                                                }
+                                            }}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="text-xs text-gray-500 block mb-1 uppercase font-bold">
+                                        Year Build
+                                    </label>
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        maxLength={4}
+                                        className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none"
+                                        placeholder="2025"
+                                        value={editingProject.yearBuild || ''}
+                                        onChange={(e) => {
+                                            const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                                            setEditingProject((prev) =>
+                                                prev
+                                                    ? { ...prev, yearBuild: digits ? Number(digits) : undefined }
+                                                    : prev
+                                            );
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleSaveEditedProject();
+                                            }
+                                        }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="text-xs text-gray-500 block mb-1 uppercase font-bold">
+                                    Sold Date
+                                </label>
+                                <div className="relative">
+                                    <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 pr-9 text-gray-900 dark:text-white text-sm focus:border-blue-500 outline-none tabular-nums"
+                                        placeholder="mm/dd/yyyy"
+                                        value={editingProject.soldDate || ''}
+                                        onChange={(e) =>
+                                            setEditingProject((prev) =>
+                                                prev ? { ...prev, soldDate: e.target.value } : prev
+                                            )
+                                        }
+                                        onPaste={(e) => {
+                                            const pasted = e.clipboardData?.getData('text');
+                                            if (pasted) {
+                                                e.preventDefault();
+                                                const formatted = formatProjectDate(pasted);
+                                                setEditingProject((prev) =>
+                                                    prev ? { ...prev, soldDate: formatted } : prev
+                                                );
+                                            }
+                                        }}
+                                        onBlur={() => {
+                                            setEditingProject((prev) =>
+                                                prev && prev.soldDate
+                                                    ? { ...prev, soldDate: formatProjectDate(prev.soldDate) }
+                                                    : prev
+                                            );
+                                        }}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleSaveEditedProject();
+                                            }
+                                        }}
+                                    />
+                                    <div
+                                        title="Pick date"
+                                        className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded text-gray-400 hover:text-blue-500 transition-colors cursor-pointer"
+                                    >
+                                        <Calendar size={15} />
+                                        <input
+                                            type="date"
+                                            aria-label="Pick Sold Date"
+                                            value={toIsoDateInputValue(editingProject.soldDate)}
+                                            onChange={(e) => {
+                                                const formatted = formatProjectDate(e.target.value);
+                                                setEditingProject((prev) =>
+                                                    prev ? { ...prev, soldDate: formatted } : prev
+                                                );
+                                            }}
+                                            className="absolute inset-0 opacity-0 cursor-pointer"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="px-6 py-4 bg-gray-50 dark:bg-gray-800/80 border-t border-gray-200 dark:border-gray-700 flex items-center justify-between gap-3">
+                            <button
+                                type="button"
+                                onClick={() => handleDeleteProject(editingProject.id)}
+                                className="px-3.5 py-2 rounded-lg text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 border border-red-200 dark:border-red-800/60 transition-colors flex items-center gap-1.5"
+                            >
+                                <Trash2 size={14} /> Delete
+                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setEditingProject(null)}
+                                    className="px-4 py-2 rounded-lg text-xs font-bold bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleSaveEditedProject}
+                                    disabled={!editingProject.address.trim()}
+                                    className="px-4 py-2 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white shadow-sm transition-colors flex items-center gap-1.5"
+                                >
+                                    <Save size={14} /> Save Changes
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

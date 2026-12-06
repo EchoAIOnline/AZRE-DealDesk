@@ -2389,8 +2389,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                         title="Buyer classification"
                         segments={buyerDonutBreakdowns.classificationSegments}
                         total={buyerDonutBreakdowns.total}
-                        centerMode="total"
-                        totalLabel="Total buyers"
+                        centerMode="total-pct"
                     />
                 );
         }

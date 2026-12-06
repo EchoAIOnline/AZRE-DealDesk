@@ -278,6 +278,17 @@ export interface BuyBox {
   notes: string;
 }
 
+export interface BuyerProject {
+  id: string;
+  status: 'Pre-Construction' | 'Active Listing' | 'Sold Property';
+  address: string;
+  boughtFor: number;
+  soldFor: number;
+  yearBuild?: number;
+  soldDate: string;
+  createdAt?: string;
+}
+
 export interface Buyer {
     overrideDuplicate?: boolean;
   id: string;
@@ -299,6 +310,7 @@ export interface Buyer {
   website?: string;
   socialMedia?: string;
   socialMediaLinks?: string[] | any;
+  projectTracker?: BuyerProject[];
 }
 
 export interface CalcData {

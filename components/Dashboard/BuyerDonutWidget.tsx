@@ -11,7 +11,7 @@ interface BuyerDonutWidgetProps {
   title: string;
   segments: BuyerDonutSegment[];
   total: number;
-  centerMode: 'primary-pct' | 'total';
+  centerMode: 'primary-pct' | 'total-pct';
   totalLabel?: string;
 }
 
@@ -20,9 +20,11 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
   segments,
   total,
   centerMode,
-  totalLabel = 'Total buyers',
 }) => {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const activeId = hoveredId ?? selectedId;
 
   const radius = 72;
   const baseStrokeWidth = 28;
@@ -55,42 +57,51 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
     );
   }, [segments]);
 
-  const hoveredSegment = useMemo(
-    () => (hoveredId ? segments.find((s) => s.id === hoveredId) ?? null : null),
-    [hoveredId, segments]
+  const activeSegment = useMemo(
+    () => (activeId ? segments.find((s) => s.id === activeId) ?? null : null),
+    [activeId, segments]
   );
 
+  const formatPct = (count: number): string => {
+    if (total <= 0 || count <= 0) return '0%';
+    const rawPct = (count / total) * 100;
+    if (rawPct < 1) return '<1%';
+    return `${Math.round(rawPct)}%`;
+  };
+
   const centerReadout = useMemo(() => {
-    if (centerMode === 'primary-pct') {
-      const target = hoveredSegment || primarySegment;
-      const pct = target && total > 0 ? Math.round((target.count / total) * 100) : 0;
+    if (activeSegment) {
       return {
-        primary: `${pct}%`,
-        secondary: target ? target.label : 'No buyers',
+        primary: formatPct(activeSegment.count),
+        secondary: activeSegment.label,
       };
     }
 
-    if (hoveredSegment) {
+    if (centerMode === 'primary-pct') {
       return {
-        primary: hoveredSegment.count.toLocaleString(),
-        secondary: hoveredSegment.label,
+        primary: primarySegment ? formatPct(primarySegment.count) : '0%',
+        secondary: primarySegment ? primarySegment.label : 'No buyers',
       };
     }
 
     return {
-      primary: total.toLocaleString(),
-      secondary: totalLabel,
+      primary: total > 0 ? '100%' : '0%',
+      secondary: `${total.toLocaleString()} ${total === 1 ? 'buyer' : 'buyers'}`,
     };
-  }, [centerMode, hoveredSegment, primarySegment, total, totalLabel]);
+  }, [activeSegment, centerMode, primarySegment, total]);
 
-  // Render hovered slice last so its slightly thicker hover stroke stays crisp on top
+  const toggleSelected = (id: string) => {
+    setSelectedId((prev) => (prev === id ? null : id));
+  };
+
+  // Render active slice last so its slightly thicker highlight stroke stays crisp on top
   const orderedSlices = useMemo(() => {
-    if (!hoveredId) return chartSlices;
+    if (!activeId) return chartSlices;
     return [
-      ...chartSlices.filter((s) => s.id !== hoveredId),
-      ...chartSlices.filter((s) => s.id === hoveredId),
+      ...chartSlices.filter((s) => s.id !== activeId),
+      ...chartSlices.filter((s) => s.id === activeId),
     ];
-  }, [chartSlices, hoveredId]);
+  }, [chartSlices, activeId]);
 
   return (
     <div className="h-full w-full rounded-2xl bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-blue-500/40 p-5 sm:p-6 shadow-xl flex flex-col justify-between overflow-hidden transition-all">
@@ -113,12 +124,13 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
               r={radius}
               fill="none"
               strokeWidth={baseStrokeWidth}
+              onClick={() => setSelectedId(null)}
               className="stroke-gray-100 dark:stroke-gray-700/60"
             />
             <g transform="rotate(-90 100 100)">
               {orderedSlices.map((slice) => {
-                const isHovered = hoveredId === slice.id;
-                const isDimmed = hoveredId !== null && !isHovered;
+                const isHighlighted = activeId === slice.id;
+                const isDimmed = activeId !== null && !isHighlighted;
                 return (
                   <circle
                     key={slice.id}
@@ -127,15 +139,19 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
                     r={radius}
                     fill="none"
                     stroke={slice.color}
-                    strokeWidth={isHovered ? baseStrokeWidth + 3 : baseStrokeWidth}
+                    strokeWidth={isHighlighted ? baseStrokeWidth + 3 : baseStrokeWidth}
                     strokeDasharray={`${slice.dashLength} ${circumference}`}
                     strokeDashoffset={slice.dashOffset}
                     shapeRendering="geometricPrecision"
                     onMouseEnter={() => setHoveredId(slice.id)}
                     onMouseLeave={() => setHoveredId(null)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleSelected(slice.id);
+                    }}
                     className="cursor-pointer transition-all duration-200"
                     style={{
-                      opacity: isDimmed ? 0.35 : 1,
+                      opacity: isDimmed ? 0.3 : 1,
                     }}
                   />
                 );
@@ -155,33 +171,50 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
         </div>
       </div>
 
-      <div className="space-y-1.5 shrink-0 pt-2">
+      <div className="space-y-1 shrink-0 pt-2">
         {segments.map((seg) => {
-          const isHovered = hoveredId === seg.id;
-          const isDimmed = hoveredId !== null && !isHovered;
+          const isSelected = selectedId === seg.id;
+          const isHighlighted = activeId === seg.id;
+          const isDimmed = activeId !== null && !isHighlighted;
           return (
-            <div
+            <button
               key={seg.id}
+              type="button"
+              aria-pressed={isSelected}
               onMouseEnter={() => setHoveredId(seg.id)}
               onMouseLeave={() => setHoveredId(null)}
-              className={`flex items-center justify-between gap-3 rounded-lg px-2 py-1 -mx-2 transition-all cursor-default ${
-                isHovered ? 'bg-gray-100 dark:bg-gray-700/50' : ''
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleSelected(seg.id);
+              }}
+              className={`w-[calc(100%+1rem)] flex items-center justify-between gap-3 rounded-lg px-2 py-1 -mx-2 text-left transition-all cursor-pointer ${
+                isSelected
+                  ? 'bg-gray-100 dark:bg-gray-700/80 ring-1 ring-inset ring-gray-300 dark:ring-gray-600'
+                  : isHighlighted
+                    ? 'bg-gray-100/80 dark:bg-gray-700/50'
+                    : 'hover:bg-gray-100/60 dark:hover:bg-gray-700/40'
               }`}
-              style={{ opacity: isDimmed ? 0.55 : 1 }}
+              style={{ opacity: isDimmed ? 0.45 : 1 }}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: seg.color }}
                 />
-                <span className="text-sm font-medium text-gray-600 dark:text-gray-300 truncate">
+                <span
+                  className={`text-sm truncate ${
+                    isSelected
+                      ? 'font-semibold text-gray-900 dark:text-white'
+                      : 'font-medium text-gray-600 dark:text-gray-300'
+                  }`}
+                >
                   {seg.label}
                 </span>
               </div>
               <span className="text-sm font-bold text-gray-900 dark:text-white tabular-nums shrink-0">
                 {seg.count.toLocaleString()}
               </span>
-            </div>
+            </button>
           );
         })}
       </div>
