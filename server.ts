@@ -1,10 +1,13 @@
 // AZRE DealDesk Server Entry
 import { zillow, sendEmail, geminiComps, geminiChat } from './api/mcp';
 import operateHandler from './api/ai/operate';
+import dashboardWidgetsHandler from './api/dashboard-widgets';
 import { GoogleGenAI, Type } from "@google/genai";
 import { createClient } from "@supabase/supabase-js";
+import { timingSafeEqual } from "node:crypto";
 import { makeHandler as makeDealDeskPluginHandler } from "./integrations/dealdesk/backend/handler.mjs";
 import { makeHostedHandler, resourceMetadata } from "./integrations/dealdesk/backend/hosted.mjs";
+import { executeGetDashboardWidgets, hydrateCustomDashboardWidgets } from "./integrations/dealdesk/src/dashboard.mjs";
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
@@ -540,7 +543,11 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
       process.env.DEALDESK_PLUGIN_API_KEY2,
     ].filter((k): k is string => typeof k === 'string' && k.length > 0);
 
-    if (apiKeys.includes(token)) {
+    if (apiKeys.some(k => {
+      const ba = Buffer.from(token);
+      const bb = Buffer.from(k);
+      return ba.length === bb.length && timingSafeEqual(ba, bb);
+    })) {
       const admin = createClient(supabaseUrl, serviceRoleKey || anonKey, {
         auth: { persistSession: false, autoRefreshToken: false }
       });
@@ -582,8 +589,28 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
       if (ctx.status !== 200) {
         return res.status(ctx.status).json({ status: 'error', message: ctx.error });
       }
-      let query = ctx.admin.from('CustomDashboards').select('*').order('id', { ascending: true });
+      const op = String(req.query?.op || '').toLowerCase();
+      if (op === 'widgets') {
+        const rawInput: Record<string, any> = req.method === 'POST' && req.body && typeof req.body === 'object' ? req.body : (req.query || {});
+        const widgetInput: Record<string, any> = {
+          ...(rawInput.group ? { group: rawInput.group } : {}),
+          ...(rawInput.widget_type ? { widget_type: rawInput.widget_type } : {}),
+          ...(Array.isArray(rawInput.widget_types) ? { widget_types: rawInput.widget_types } : typeof rawInput.widget_types === 'string' && rawInput.widget_types ? { widget_types: rawInput.widget_types.split(',').map((s: string) => s.trim()).filter(Boolean) } : {}),
+          ...(rawInput.dashboard_id !== undefined && rawInput.dashboard_id !== '' ? { dashboard_id: /^\d+$/.test(String(rawInput.dashboard_id)) ? Number(rawInput.dashboard_id) : String(rawInput.dashboard_id) } : {}),
+          ...(rawInput.timeframe ? { timeframe: rawInput.timeframe } : {}),
+          ...(rawInput.include_chart !== undefined ? { include_chart: rawInput.include_chart === true || rawInput.include_chart === 'true' } : {}),
+          ...(rawInput.include_custom_dashboards !== undefined ? { include_custom_dashboards: rawInput.include_custom_dashboards === true || rawInput.include_custom_dashboards === 'true' } : {}),
+        };
+        const widgetData = await executeGetDashboardWidgets(ctx.admin, widgetInput, ctx.orgId);
+        return res.json({ status: 'success', data: widgetData });
+      }
       const idParam = req.query?.id ?? req.body?.id;
+      const includeData =
+        req.query?.include_data === 'true' ||
+        req.query?.include_widgets === 'true' ||
+        req.body?.include_data === true ||
+        req.body?.include_widgets === true;
+      let query = ctx.admin.from('CustomDashboards').select('*').order('id', { ascending: true });
       if (idParam !== undefined && idParam !== '') {
         const matchId: string | number = /^\d+$/.test(String(idParam)) ? Number(idParam) : String(idParam);
         query = query.eq('id', matchId);
@@ -592,7 +619,25 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
       if (error) {
         return res.status(400).json({ status: 'error', message: error.message, code: error.code });
       }
-      return res.json({ status: 'success', data: data || [] });
+      const rows = data || [];
+      if (!includeData) {
+        return res.json({ status: 'success', data: rows });
+      }
+      const snapshot = await executeGetDashboardWidgets(ctx.admin, {
+        ...(idParam !== undefined && idParam !== '' ? { dashboard_id: /^\d+$/.test(String(idParam)) ? Number(idParam) : String(idParam) } : {}),
+        include_custom_dashboards: false,
+      }, ctx.orgId);
+      const hydrated = rows.map(r => ({
+        ...r,
+        resolvedWidgets: hydrateCustomDashboardWidgets(r.widgets, snapshot.widgets),
+      }));
+      return res.json({
+        status: 'success',
+        data: hydrated,
+        widgetCatalog: snapshot.widgetCatalog,
+        widgets: snapshot.widgets,
+        dispositionMetrics: snapshot.dispositionMetrics,
+      });
     } catch (err: any) {
       return res.status(500).json({ status: 'error', message: err?.message || 'Failed to load custom dashboards' });
     }
@@ -683,6 +728,11 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
   app.post('/api/custom-dashboards/load', handleLoadCustomDashboards);
   app.post('/api/custom-dashboards/save', handleSaveCustomDashboard);
   app.post('/api/custom-dashboards/delete', handleDeleteCustomDashboard);
+  app.all('/api/custom-dashboards/widgets', (req, res) => {
+    req.query.op = 'widgets';
+    return handleLoadCustomDashboards(req, res);
+  });
+  app.all(['/api/dashboard-widgets', '/api/dashboard/widgets'], (req, res) => dashboardWidgetsHandler(req, res));
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

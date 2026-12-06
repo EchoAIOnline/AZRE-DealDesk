@@ -64,14 +64,20 @@ test('hosted MCP discovers only read tools, reads one organization and rejects a
   const client = new Client({name:'hosted-test',version:'1'});
   await client.connect(new StreamableHTTPClientTransport(new URL(base),{requestInit:{headers:{Authorization:`Bearer ${await token()}`}}}));
   try {
-    const listed = await client.listTools(); assert.equal(listed.tools.length,23);
+    const listed = await client.listTools(); assert.equal(listed.tools.length,25);
     assert.ok(listed.tools.every(tool=>tool._meta.securitySchemes[0].type==='oauth2'));
-    assert.equal(listed.tools.filter(tool=>tool.annotations.readOnlyHint).length,22);
+    assert.equal(listed.tools.filter(tool=>tool.annotations.readOnlyHint).length,24);
     const result = await client.callTool({name:'search_deals',arguments:{limit:5}});
     assert.equal(result.structuredContent.records.length,1); assert.equal(result.structuredContent.records[0].address,'AZRE fixture');
     const dash = await client.callTool({name:'get_dashboard',arguments:{timeframe:'week'}});
     assert.equal(typeof dash.structuredContent.kpis.totalDeals,'number');
     assert.ok(Array.isArray(dash.structuredContent.recentDeals));
+    assert.ok(Array.isArray(dash.structuredContent.widgetCatalog));
+    assert.ok(dash.structuredContent.dispositionMetrics);
+    const dispoWidgets = await client.callTool({name:'get_dashboard_widgets',arguments:{group:'disposition'}});
+    assert.ok(Array.isArray(dispoWidgets.structuredContent.widgetCatalog));
+    assert.ok(dispoWidgets.structuredContent.widgetCatalog.length>=8);
+    assert.ok(dispoWidgets.structuredContent.widgets['all-buyers']);
     const feed = await client.callTool({name:'get_activity_feed',arguments:{limit:10}});
     assert.ok(Array.isArray(feed.structuredContent.activities));
     const page1 = await client.callTool({name:'search_off_market_properties',arguments:{limit:1}});

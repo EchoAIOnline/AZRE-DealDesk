@@ -3,8 +3,8 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { zillow, sendEmail, geminiComps, geminiChat } from "../mcp.js";
 import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations/dealdesk/src/zillow.mjs";
-import { DomainError, isPostgrestSafeFilterKey, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
-import { executeGetDashboard, executeGetCustomDashboards, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
+import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
+import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
@@ -12,10 +12,30 @@ const SECRET_COLUMNS = ["supabaseKey", "twilioAuthToken", "mlsApiKey"];
 
 function sanitizeRow(table: string, row: any) {
   if (!row || typeof row !== "object") return row;
+  if (table === "Buyers") {
+    const rawTracker = row["Project Tracker"] !== undefined ? row["Project Tracker"] : row.projectTracker;
+    const parsedTracker = normalizeBuyerProjectTracker(rawTracker);
+    return {
+      ...row,
+      "Project Tracker": parsedTracker,
+      projectTracker: parsedTracker,
+    };
+  }
   if (table !== "Integrations") return row;
   const copy = { ...row };
   for (const key of SECRET_COLUMNS) delete copy[key];
   return copy;
+}
+
+function normalizeBuyerWritePayload(payload: any, seed = "") {
+  if (Array.isArray(payload)) return payload.map((item, idx) => normalizeBuyerWritePayload(item, `${seed}_${idx}`));
+  if (!payload || typeof payload !== "object") return payload;
+  if (payload["Project Tracker"] === undefined && payload.projectTracker === undefined) return payload;
+  const rawTracker = payload["Project Tracker"] !== undefined ? payload["Project Tracker"] : payload.projectTracker;
+  const next = { ...payload };
+  next["Project Tracker"] = normalizeBuyerProjectTracker(rawTracker, seed);
+  delete next.projectTracker;
+  return next;
 }
 
 function sanitizeData(table: string, data: any) {
@@ -133,7 +153,12 @@ export default async function handler(req: any, res: any) {
     }
 
     if (action === "get_custom_dashboards") {
-      const data = await executeGetCustomDashboards(supabase, stripActionEnvelope(body));
+      const data = await executeGetCustomDashboards(supabase, stripActionEnvelope(body), org);
+      return res.status(200).json({ success: true, data });
+    }
+
+    if (action === "get_dashboard_widgets") {
+      const data = await executeGetDashboardWidgets(supabase, stripActionEnvelope(body), org);
       return res.status(200).json({ success: true, data });
     }
 
@@ -216,7 +241,7 @@ export default async function handler(req: any, res: any) {
       };
       const newRow: Record<string, any> =
         targetTable === "Buyers"
-          ? { ...common, companyName: row.companyName || row.brokerage || "", status: "New Lead", propertiesBought: 0, buyBox: { locations: "", minPrice: 0, maxPrice: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: "" } }
+          ? { ...common, companyName: row.companyName || row.brokerage || "", status: "New Lead", propertiesBought: 0, buyBox: { locations: "", minPrice: 0, maxPrice: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: "" }, "Project Tracker": [] }
           : targetTable === "Agents"
             ? { ...common, agentFirstName: parts[0] || "", agentLastName: parts.slice(1).join(" "), brokerage: row.companyName || row.brokerage || "" }
             : { ...common, companyName: row.companyName || row.brokerage || "", status: "New", properties: [], closedDealIds: [] };
@@ -309,6 +334,12 @@ export default async function handler(req: any, res: any) {
             ...payload,
           };
         }
+        if (table === "Buyers") {
+          insertPayload = normalizeBuyerWritePayload(insertPayload);
+          if (!Array.isArray(insertPayload) && typeof insertPayload === "object" && insertPayload["Project Tracker"] === undefined) {
+            insertPayload = { "Project Tracker": [], ...insertPayload };
+          }
+        }
         let createResponse = await supabase.from(table).insert(insertPayload).select();
         if (
           table === "CustomDashboards" &&
@@ -327,7 +358,8 @@ export default async function handler(req: any, res: any) {
       }
       case "update": {
         if (!payload) return res.status(400).json({ error: "Missing payload for update" });
-        let updateQuery = supabase.from(table).update(payload);
+        const updatePayload = table === "Buyers" ? normalizeBuyerWritePayload(payload, id ? String(id) : "") : payload;
+        let updateQuery = supabase.from(table).update(updatePayload);
         if (id !== undefined) {
           updateQuery = updateQuery.eq("id", id);
         } else if (match) {

@@ -15,11 +15,12 @@ import {
   legacyNullOrgTables,
   scopeOrgQuery,
   runFilteredQuery,
+  normalizeBuyerProjectTracker,
   DomainError,
   fail,
 } from '../src/domain.mjs';
 import { validateZillowUrl, mapZillow, safeZillowData } from '../src/zillow.mjs';
-import { executeGetDashboard, executeGetCustomDashboards, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
+import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
 import { createUserDirect } from '../src/users.mjs';
 
 const contactMoveTables = ['Buyers', 'Agents', 'Wholesalers'];
@@ -36,7 +37,7 @@ const requestSchema = z.object({
   action: z.enum([
     'read', 'create', 'update', 'delete', 'append_note', 'archive', 'restore',
     'move_deal', 'move_contact', 'send_email', 'zillow_scrape', 'gemini_comps', 'gemini_chat',
-    'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_activity_feed', 'log_activity',
+    'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'log_activity',
   ]),
   table: z.enum(tables).optional(),
   id: recordId.optional(),
@@ -74,6 +75,12 @@ const requestSchema = z.object({
   upcoming_tasks_limit: z.number().int().min(1).max(50).optional(),
   activity_limit: z.number().int().min(1).max(50).optional(),
   include_chart: z.boolean().optional(),
+  include_data: z.boolean().optional(),
+  include_custom_dashboards: z.boolean().optional(),
+  group: z.enum(['general', 'acquisition', 'disposition']).optional(),
+  widget_type: z.string().max(120).optional(),
+  widget_types: z.array(z.string().max(120)).max(100).optional(),
+  dashboard_id: recordId.optional(),
   name: z.string().max(200).optional(),
   is_default: z.boolean().optional(),
   // Activity Feed options
@@ -160,7 +167,7 @@ export async function executeOperation(db, input, config) {
   if (!org) fail('CONFIGURATION', 'Plugin organization is not configured.');
   const services = config.services || {};
 
-  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_activity_feed'];
+  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed'];
   const isWrite =
     !readOnlyActions.includes(req.action) &&
     !(req.action === 'zillow_scrape' && !req.create_deal);
@@ -248,10 +255,33 @@ export async function executeOperation(db, input, config) {
           ...(req.id !== undefined ? { id: req.id } : {}),
           ...(req.name !== undefined ? { name: req.name } : {}),
           ...(req.is_default !== undefined ? { is_default: req.is_default } : {}),
+          ...(req.include_data !== undefined ? { include_data: req.include_data } : {}),
           ...(input.limit !== undefined ? { limit: req.limit } : {}),
           ...(input.offset !== undefined ? { offset: req.offset } : {}),
         };
-    return await executeGetCustomDashboards(db, raw);
+    return await executeGetCustomDashboards(db, raw, org);
+  }
+
+  if (req.action === 'get_dashboard_widgets') {
+    const raw = req.payload && typeof req.payload === 'object'
+      ? req.payload
+      : {
+          ...(req.group !== undefined ? { group: req.group } : {}),
+          ...(req.widget_type !== undefined ? { widget_type: req.widget_type } : {}),
+          ...(req.widget_types !== undefined ? { widget_types: req.widget_types } : {}),
+          ...(req.dashboard_id !== undefined ? { dashboard_id: req.dashboard_id } : {}),
+          ...(req.timeframe !== undefined ? { timeframe: req.timeframe } : {}),
+          ...(req.deals_added_timeframe !== undefined ? { deals_added_timeframe: req.deals_added_timeframe } : {}),
+          ...(req.lois_timeframe !== undefined ? { lois_timeframe: req.lois_timeframe } : {}),
+          ...(req.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: req.agent_texts_timeframe } : {}),
+          ...(req.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: req.owner_texts_timeframe } : {}),
+          ...(req.recent_deals_limit !== undefined ? { recent_deals_limit: req.recent_deals_limit } : {}),
+          ...(req.upcoming_tasks_limit !== undefined ? { upcoming_tasks_limit: req.upcoming_tasks_limit } : {}),
+          ...(req.activity_limit !== undefined ? { activity_limit: req.activity_limit } : {}),
+          ...(req.include_chart !== undefined ? { include_chart: req.include_chart } : {}),
+          ...(req.include_custom_dashboards !== undefined ? { include_custom_dashboards: req.include_custom_dashboards } : {}),
+        };
+    return await executeGetDashboardWidgets(db, raw, org);
   }
 
   if (req.action === 'get_activity_feed') {
@@ -386,6 +416,7 @@ export async function executeOperation(db, input, config) {
             status: 'New Lead',
             propertiesBought: 0,
             buyBox: { locations: '', minPrice: 0, maxPrice: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: '' },
+            'Project Tracker': [],
           }
         : dstTable === 'Agents'
           ? {
@@ -447,6 +478,11 @@ export async function executeOperation(db, input, config) {
       fail('INVALID_REQUEST', 'Creation requires an allowed record type and a UUID request_id.');
     }
     const payload = createSchema(table).parse(req.payload || {});
+    if (table === 'Buyers' && (payload['Project Tracker'] !== undefined || payload.projectTracker !== undefined)) {
+      const rawTracker = payload['Project Tracker'] !== undefined ? payload['Project Tracker'] : payload.projectTracker;
+      payload['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, req.request_id || '');
+      delete payload.projectTracker;
+    }
     if (table === 'PluginTasks') {
       const target = checkDb(await scoped(db, payload.entityType, org).eq('id', payload.entityId).is('pluginArchivedAt', null));
       if (target.length !== 1) fail('NOT_FOUND', 'The task target was not found in this organization.');
@@ -482,7 +518,7 @@ export async function executeOperation(db, input, config) {
         dispo: { photos: false, blast: false },
       };
     } else if (table === 'Buyers') {
-      defaults = { status: 'New Lead', subscriptionStatus: 'Subscribed', notes: [], propertiesBought: 0 };
+      defaults = { status: 'New Lead', subscriptionStatus: 'Subscribed', notes: [], propertiesBought: 0, 'Project Tracker': [] };
     } else if (table === 'Agents') {
       defaults = {
         ...(payload.name && !payload.agentFirstName ? splitAgentName(payload.name) : {}),
@@ -554,6 +590,11 @@ export async function executeOperation(db, input, config) {
     }
     if (table === 'Agents' && patch.name && !patch.agentFirstName) {
       Object.assign(patch, splitAgentName(patch.name));
+    }
+    if (table === 'Buyers' && (patch['Project Tracker'] !== undefined || patch.projectTracker !== undefined)) {
+      const rawTracker = patch['Project Tracker'] !== undefined ? patch['Project Tracker'] : patch.projectTracker;
+      patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, String(req.id || ''));
+      delete patch.projectTracker;
     }
     // A nested buy box is a partial edit, not replacement of unrelated criteria.
     if (patch.buyBox) {

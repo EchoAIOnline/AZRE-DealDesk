@@ -25,5 +25,8 @@ Before generating code for a task, perform the following checks:
 * Do not upgrade UI libraries (e.g., Bootstrap, Tailwind, Material UI) to versions that introduce breaking visual changes without explicit user permission.
 * Do not switch underlying icon sets.
 
+## 6. API & MCP ENDPOINT EXPOSURE
+* **Expose Every New Feature Immediately:** Whenever any new DealDesk feature, database field/column, workflow action, or dashboard widget is created and added, immediately expose it across all API endpoints (`/api/mcp`, `/api/ai/plugin`, `/api/ai/operate`, `/api/custom-dashboards`, `/api/dashboard-widgets`, and the local MCP tools), including updating shared registries, tool schemas, and any required database migration SQL so API users have immediate access.
+
 ---
 **Summary:** If it looks different after your code change, the code is wrong.

@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS public."Buyers" (
     "lastContactDate" DATE,
     about TEXT,
     website TEXT,
-    "socialMediaLinks" JSONB
+    "socialMediaLinks" JSONB,
+    "Project Tracker" JSONB DEFAULT '[]'::jsonb
 );
 CREATE TABLE IF NOT EXISTS public."Agents" (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

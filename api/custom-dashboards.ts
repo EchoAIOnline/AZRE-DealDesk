@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
+import { executeGetDashboardWidgets, hydrateCustomDashboardWidgets } from '../integrations/dealdesk/src/dashboard.mjs';
 
 function keysEqual(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
@@ -78,8 +79,28 @@ export default async function handler(req: any, res: any) {
     const method = String(req.method || 'GET').toUpperCase();
     const op = String(req.query?.op || '').toLowerCase();
 
+    if (op === 'widgets' && (method === 'GET' || method === 'POST')) {
+      const rawInput = method === 'POST' && req.body && typeof req.body === 'object' ? req.body : (req.query || {});
+      const widgetInput: Record<string, any> = {
+        ...(rawInput.group ? { group: rawInput.group } : {}),
+        ...(rawInput.widget_type ? { widget_type: rawInput.widget_type } : {}),
+        ...(Array.isArray(rawInput.widget_types) ? { widget_types: rawInput.widget_types } : typeof rawInput.widget_types === 'string' && rawInput.widget_types ? { widget_types: rawInput.widget_types.split(',').map((s: string) => s.trim()).filter(Boolean) } : {}),
+        ...(rawInput.dashboard_id !== undefined && rawInput.dashboard_id !== '' ? { dashboard_id: /^\d+$/.test(String(rawInput.dashboard_id)) ? Number(rawInput.dashboard_id) : String(rawInput.dashboard_id) } : {}),
+        ...(rawInput.timeframe ? { timeframe: rawInput.timeframe } : {}),
+        ...(rawInput.include_chart !== undefined ? { include_chart: rawInput.include_chart === true || rawInput.include_chart === 'true' } : {}),
+        ...(rawInput.include_custom_dashboards !== undefined ? { include_custom_dashboards: rawInput.include_custom_dashboards === true || rawInput.include_custom_dashboards === 'true' } : {}),
+      };
+      const widgetData = await executeGetDashboardWidgets(ctx.db, widgetInput, ctx.orgId);
+      return res.status(200).json({ status: 'success', data: widgetData });
+    }
+
     if (method === 'GET' || (method === 'POST' && op === 'load')) {
       const idParam = req.query?.id ?? req.body?.id;
+      const includeData =
+        req.query?.include_data === 'true' ||
+        req.query?.include_widgets === 'true' ||
+        req.body?.include_data === true ||
+        req.body?.include_widgets === true;
       let query = ctx.db.from('CustomDashboards').select('*').order('id', { ascending: true });
       if (idParam !== undefined && idParam !== '') {
         const matchId: string | number = /^\d+$/.test(String(idParam)) ? Number(idParam) : String(idParam);
@@ -89,7 +110,25 @@ export default async function handler(req: any, res: any) {
       if (error) {
         return res.status(400).json({ status: 'error', message: error.message, code: error.code });
       }
-      return res.status(200).json({ status: 'success', data: data || [] });
+      const rows = data || [];
+      if (!includeData) {
+        return res.status(200).json({ status: 'success', data: rows });
+      }
+      const snapshot = await executeGetDashboardWidgets(ctx.db, {
+        ...(idParam !== undefined && idParam !== '' ? { dashboard_id: /^\d+$/.test(String(idParam)) ? Number(idParam) : String(idParam) } : {}),
+        include_custom_dashboards: false,
+      }, ctx.orgId);
+      const hydrated = rows.map(r => ({
+        ...r,
+        resolvedWidgets: hydrateCustomDashboardWidgets(r.widgets, snapshot.widgets),
+      }));
+      return res.status(200).json({
+        status: 'success',
+        data: hydrated,
+        widgetCatalog: snapshot.widgetCatalog,
+        widgets: snapshot.widgets,
+        dispositionMetrics: snapshot.dispositionMetrics,
+      });
     }
 
     if (method === 'DELETE' || (method === 'POST' && op === 'delete')) {

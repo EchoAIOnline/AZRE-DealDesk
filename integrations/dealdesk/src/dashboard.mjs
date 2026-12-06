@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { project, scopeOrgQuery, fail } from './domain.mjs';
+import { DASHBOARD_WIDGET_CATALOG, ZIP_AREA_LABELS } from '../../../shared/dashboardWidgetCatalog.mjs';
 
 const POTENTIAL_STATUSES = new Set([
   'No Offer Made Yet',
@@ -77,21 +78,45 @@ export const getCustomDashboardsSchema = z.object({
   id: z.union([z.string().min(1).max(128), z.number().int().positive()]).optional(),
   name: z.string().trim().min(1).max(200).optional(),
   is_default: z.boolean().optional(),
+  include_data: z.boolean().default(true),
   limit: z.number().int().min(1).max(200).default(100),
   offset: z.number().int().min(0).max(100000).default(0),
+}).strict();
+
+export const getDashboardWidgetsSchema = z.object({
+  group: z.enum(['general', 'acquisition', 'disposition']).optional(),
+  widget_type: z.string().trim().min(1).max(120).optional(),
+  widget_types: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
+  dashboard_id: z.union([z.string().min(1).max(128), z.number().int().positive()]).optional(),
+  timeframe: timeframeEnum.default('week'),
+  deals_added_timeframe: timeframeEnum.optional(),
+  lois_timeframe: timeframeEnum.optional(),
+  agent_texts_timeframe: timeframeEnum.optional(),
+  owner_texts_timeframe: timeframeEnum.optional(),
+  recent_deals_limit: z.number().int().min(1).max(50).default(10),
+  upcoming_tasks_limit: z.number().int().min(1).max(50).default(20),
+  activity_limit: z.number().int().min(1).max(50).default(20),
+  include_chart: z.boolean().default(true),
+  include_custom_dashboards: z.boolean().default(true),
 }).strict();
 
 export const dashboardReadTools = [
   {
     name: 'get_dashboard',
-    description: 'Read live AZRE DealDesk Dashboard KPIs, 7-day trends, timeframe metrics (LOIs, agent/owner texts, deals added/removed/declined/canceled), 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, and shared custom dashboards.',
+    description: 'Read live AZRE DealDesk Dashboard KPIs (acquisition & disposition), 7-day trends, timeframe metrics, 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, widget catalog, live widget datasets, and shared custom dashboards.',
     schema: getDashboardSchema,
     write: false,
   },
   {
     name: 'get_custom_dashboards',
-    description: 'Read all customized dashboards shared across all DealDesk users, including layout widgets and widget metadata.',
+    description: 'Read all customized dashboards shared across all DealDesk users, including layout widgets, widget metadata, and live resolved widget data.',
     schema: getCustomDashboardsSchema,
+    write: false,
+  },
+  {
+    name: 'get_dashboard_widgets',
+    description: 'Read the full DealDesk widget catalog (general, acquisition, disposition, plus any custom dashboard widgets) and their live computed datasets, optionally filtered by group, widget_type, widget_types, or dashboard_id.',
+    schema: getDashboardWidgetsSchema,
     write: false,
   },
   {
@@ -161,7 +186,262 @@ function formatDateOnly(date) {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
 }
 
-export async function executeGetCustomDashboards(db, input) {
+function getBuyerStrategies(buyer) {
+  const buyBox = parseJson(buyer?.buyBox, {});
+  const raw = buyBox?.propertyTypes;
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? String(raw).split(',')
+      : [];
+  return list.map(t => String(t).trim().toLowerCase()).filter(Boolean);
+}
+
+const isNewBuildStrategy = s =>
+  s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction');
+const isRenovationStrategy = s =>
+  s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat');
+const isBuyAndHoldStrategy = s =>
+  s === 'rental' ||
+  s === 'buy & hold' ||
+  s === 'buy and hold' ||
+  s.includes('rental') ||
+  s.includes('buy & hold') ||
+  s.includes('buy and hold') ||
+  s.includes('multi-family') ||
+  s.includes('multifamily');
+
+export function computeDispositionMetrics(buyers = [], now = new Date()) {
+  const cutoffMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+  const summarize = list => {
+    const count = list.length;
+    const recentCount = list.filter(b => {
+      const dateStr = b.dateAdded || b.createdAt;
+      if (!dateStr) return false;
+      const ms = new Date(dateStr).getTime();
+      return !Number.isNaN(ms) && ms >= cutoffMs;
+    }).length;
+    const previousCount = count - recentCount;
+    const growthPct =
+      previousCount > 0
+        ? Math.round((recentCount / previousCount) * 100)
+        : count > 0 && recentCount > 0
+          ? 100
+          : 0;
+    return { count, growthPct };
+  };
+
+  const activeBuyers = buyers.filter(b => !String(b.status || '').toLowerCase().includes('deactivated'));
+  const vettedBuyers = activeBuyers.filter(b => String(b.status || '').toLowerCase().includes('vetted'));
+  const isNewBuildBuyer = b => getBuyerStrategies(b).some(isNewBuildStrategy);
+  const isRenoBuyer = b => getBuyerStrategies(b).some(isRenovationStrategy);
+  const newBuildBuyers = buyers.filter(isNewBuildBuyer);
+  const renovationBuyers = buyers.filter(isRenoBuyer);
+  const repeatBuyers = activeBuyers.filter(b => String(b.status || '').toLowerCase().includes('repeat'));
+
+  const computeVettedByZip = strategy => {
+    const counts = new Map();
+    let matchingBuyerCount = 0;
+
+    for (const buyer of vettedBuyers) {
+      const strategies = getBuyerStrategies(buyer);
+      const matchesStrategy =
+        strategy === 'new-build' ? strategies.some(isNewBuildStrategy) : strategies.some(isRenovationStrategy);
+      if (!matchesStrategy) continue;
+      matchingBuyerCount += 1;
+
+      const buyBox = parseJson(buyer?.buyBox, {});
+      const rawLocations = String(buyBox?.locations || '').trim();
+      if (!rawLocations) continue;
+
+      const seenZipsForBuyer = new Set();
+      rawLocations
+        .split(',')
+        .map(part => part.trim())
+        .filter(Boolean)
+        .forEach(token => {
+          const zipMatch = token.match(/\b(\d{5})\b/);
+          if (!zipMatch) return;
+          const zip = zipMatch[1];
+          if (seenZipsForBuyer.has(zip)) return;
+          seenZipsForBuyer.add(zip);
+
+          const inlineArea = token
+            .replace(/zip(\s*code)?\s*:/i, '')
+            .replace(zip, '')
+            .replace(/^[\s\-–—:/()]+|[\s\-–—:/()]+$/g, '')
+            .trim();
+          const area = ZIP_AREA_LABELS[zip] || inlineArea || undefined;
+
+          const existing = counts.get(zip);
+          if (existing) {
+            existing.count += 1;
+            if (!existing.area && area) existing.area = area;
+          } else {
+            counts.set(zip, { count: 1, area });
+          }
+        });
+    }
+
+    const rows = Array.from(counts.entries())
+      .map(([zip, info]) => ({ zip, ...(info.area ? { area: info.area } : {}), count: info.count }))
+      .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.zip.localeCompare(b.zip)));
+    const maxCount = rows.length > 0 ? rows[0].count : 0;
+    return { rows, maxCount, matchingBuyerCount };
+  };
+
+  let newBuildCount = 0;
+  let renovationCount = 0;
+  let buyAndHoldCount = 0;
+  let otherCount = 0;
+  let newLeadCount = 0;
+  let vettedCount = 0;
+  let repeatCount = 0;
+  let vipCount = 0;
+  let deactivatedCount = 0;
+
+  for (const buyer of buyers) {
+    const strategies = getBuyerStrategies(buyer);
+    if (strategies.some(isNewBuildStrategy)) newBuildCount += 1;
+    else if (strategies.some(isRenovationStrategy)) renovationCount += 1;
+    else if (strategies.some(isBuyAndHoldStrategy)) buyAndHoldCount += 1;
+    else otherCount += 1;
+
+    const statusLower = String(buyer.status || '').toLowerCase();
+    if (statusLower.includes('deactivated')) deactivatedCount += 1;
+    else if (statusLower.includes('vip')) vipCount += 1;
+    else if (statusLower.includes('repeat')) repeatCount += 1;
+    else if (statusLower.includes('vetted')) vettedCount += 1;
+    else newLeadCount += 1;
+  }
+
+  const total = buyers.length;
+  const pctFor = count => (total > 0 ? Math.round((count / total) * 100) : 0);
+
+  return {
+    allBuyers: summarize(buyers),
+    vettedBuyers: summarize(vettedBuyers),
+    vettedBuyersNewBuild: summarize(vettedBuyers.filter(isNewBuildBuyer)),
+    vettedBuyersReno: summarize(vettedBuyers.filter(isRenoBuyer)),
+    newBuildBuyers: summarize(newBuildBuyers),
+    newBuildBuyersActive: summarize(activeBuyers.filter(isNewBuildBuyer)),
+    renovationBuyers: summarize(renovationBuyers),
+    renovationBuyersActive: summarize(activeBuyers.filter(isRenoBuyer)),
+    repeatBuyers: summarize(repeatBuyers),
+    vettedBuyersByZip: {
+      newBuild: computeVettedByZip('new-build'),
+      renovation: computeVettedByZip('renovation'),
+    },
+    donutBreakdowns: {
+      total,
+      strategySegments: [
+        { id: 'new-build', label: 'New Build', count: newBuildCount, pct: pctFor(newBuildCount), color: '#3B82F6' },
+        { id: 'renovation', label: 'Renovation', count: renovationCount, pct: pctFor(renovationCount), color: '#10B981' },
+        { id: 'buy-and-hold', label: 'Buy & Hold', count: buyAndHoldCount, pct: pctFor(buyAndHoldCount), color: '#F59E0B' },
+        { id: 'other', label: 'Other / Unknown', count: otherCount, pct: pctFor(otherCount), color: '#64748B' },
+      ],
+      classificationSegments: [
+        { id: 'new-lead', label: 'New Lead', count: newLeadCount, pct: pctFor(newLeadCount), color: '#94A3B8' },
+        { id: 'vetted-buyer', label: 'Vetted Buyer', count: vettedCount, pct: pctFor(vettedCount), color: '#3B82F6' },
+        { id: 'repeat-buyer', label: 'Repeat Buyer', count: repeatCount, pct: pctFor(repeatCount), color: '#10B981' },
+        { id: 'vip-buyer', label: 'VIP Buyer', count: vipCount, pct: pctFor(vipCount), color: '#A855F7' },
+        { id: 'deactivated', label: 'Deactivated', count: deactivatedCount, pct: pctFor(deactivatedCount), color: '#EF4444' },
+      ],
+    },
+  };
+}
+
+export function buildWidgetDataRegistry({ kpis, timeframeMetrics, chartData, recentDeals, upcomingTasks, recentActivity, dispositionMetrics }) {
+  const dataByType = {
+    'welcome-greeting': {
+      totalDeals: kpis.totalDeals,
+      underContract: kpis.underContract,
+      closedDeals: kpis.closedDeals,
+    },
+    'total-deals': { count: kpis.totalDeals, trend: kpis.totalTrend },
+    'under-contract': { count: kpis.underContract, trend: kpis.ucTrend },
+    'potential-revenue': { amount: kpis.potentialRevenue, trend: kpis.revenueTrend },
+    'closed-deals': { count: kpis.closedDeals, trend: kpis.closedTrend },
+    'deals-overview': { series: chartData || [] },
+    'upcoming-tasks': { tasks: upcomingTasks },
+    'pipeline-deals-added': { count: timeframeMetrics.dealsAddedCount, timeframe: timeframeMetrics.timeframe },
+    'total-lois-sent': { count: timeframeMetrics.totalLoisSent, timeframe: timeframeMetrics.timeframe },
+    'loi-sent-by-user': { byUser: timeframeMetrics.loiSentByUser, timeframe: timeframeMetrics.timeframe },
+    'total-agent-texts': { count: timeframeMetrics.totalAgentTextsSent, timeframe: timeframeMetrics.timeframe },
+    'agent-texts-by-user': { byUser: timeframeMetrics.agentTextsSentByUser, timeframe: timeframeMetrics.timeframe },
+    'agent-conversations': { count: timeframeMetrics.agentConversationsCount, timeframe: timeframeMetrics.timeframe },
+    'total-owner-texts': { count: timeframeMetrics.totalOwnerTextsSent, timeframe: timeframeMetrics.timeframe },
+    'owner-texts-by-user': { byUser: timeframeMetrics.ownerTextsSentByUser, timeframe: timeframeMetrics.timeframe },
+    'owner-conversations': { count: timeframeMetrics.ownerConversationsCount, timeframe: timeframeMetrics.timeframe },
+    'listings-removed': { count: timeframeMetrics.listingsRemovedCount, timeframe: timeframeMetrics.timeframe },
+    'offers-declined': { count: timeframeMetrics.offersDeclinedCount, timeframe: timeframeMetrics.timeframe },
+    'deal-canceled': { count: timeframeMetrics.dealCanceledCount, timeframe: timeframeMetrics.timeframe },
+    'recent-deals': { deals: recentDeals },
+    'activity-feed': { activities: recentActivity },
+    'vetted-buyers-by-zip': dispositionMetrics.vettedBuyersByZip,
+    'all-buyers': dispositionMetrics.allBuyers,
+    'vetted-buyers': {
+      all: dispositionMetrics.vettedBuyers,
+      newBuild: dispositionMetrics.vettedBuyersNewBuild,
+      reno: dispositionMetrics.vettedBuyersReno,
+    },
+    'new-build-buyers': {
+      all: dispositionMetrics.newBuildBuyers,
+      active: dispositionMetrics.newBuildBuyersActive,
+    },
+    'renovation-buyers': {
+      all: dispositionMetrics.renovationBuyers,
+      active: dispositionMetrics.renovationBuyersActive,
+    },
+    'repeat-buyers': dispositionMetrics.repeatBuyers,
+    'buyer-investment-strategy': {
+      total: dispositionMetrics.donutBreakdowns.total,
+      segments: dispositionMetrics.donutBreakdowns.strategySegments,
+    },
+    'buyer-classification': {
+      total: dispositionMetrics.donutBreakdowns.total,
+      segments: dispositionMetrics.donutBreakdowns.classificationSegments,
+    },
+  };
+
+  const registry = {};
+  for (const meta of DASHBOARD_WIDGET_CATALOG) {
+    registry[meta.type] = {
+      ...meta,
+      data: dataByType[meta.type] ?? null,
+    };
+  }
+  return registry;
+}
+
+export function hydrateCustomDashboardWidgets(rawWidgets, widgetRegistry) {
+  const list = Array.isArray(rawWidgets) ? rawWidgets : [];
+  return list.map(w => {
+    const widgetType = w?.widgetType || w?.type || null;
+    const reg = widgetType ? widgetRegistry[widgetType] : undefined;
+    const meta = reg
+      ? {
+          type: reg.type,
+          title: reg.title,
+          category: reg.category,
+          groups: reg.groups,
+          description: reg.description,
+          accentColor: reg.accentColor,
+          defaultWidth: reg.defaultWidth,
+          defaultHeight: reg.defaultHeight,
+          minWidth: reg.minWidth,
+          minHeight: reg.minHeight,
+        }
+      : null;
+    return {
+      ...w,
+      meta,
+      data: reg ? reg.data : (w?.data ?? w?.config ?? null),
+    };
+  });
+}
+
+export async function executeGetCustomDashboards(db, input, org = 'org_azre_00001') {
   const args = getCustomDashboardsSchema.parse(input || {});
   let q = db.from('CustomDashboards').select('*');
   if (args.id !== undefined) q = q.eq('id', args.id);
@@ -170,11 +450,23 @@ export async function executeGetCustomDashboards(db, input) {
   const { data, error } = await q.order('id', { ascending: true }).range(args.offset, args.offset + args.limit);
   if (error) fail('DATABASE_ERROR', 'Failed loading CustomDashboards.');
   const rows = data || [];
+  const pageRows = rows.slice(0, args.limit);
+
+  let snapshot = null;
+  if (args.include_data) {
+    snapshot = await computeDashboardSnapshot(db, { timeframe: 'week', include_chart: true }, org);
+  }
+
   return {
-    customDashboards: rows.slice(0, args.limit).map(r => ({
-      ...project('CustomDashboards', r),
-      widgets: parseJson(r.widgets, []),
-    })),
+    customDashboards: pageRows.map(r => {
+      const widgets = parseJson(r.widgets, []);
+      return {
+        ...project('CustomDashboards', r),
+        widgets,
+        ...(snapshot ? { resolvedWidgets: hydrateCustomDashboardWidgets(widgets, snapshot.widgets) } : {}),
+      };
+    }),
+    ...(snapshot ? { widgetCatalog: snapshot.widgetCatalog, dispositionMetrics: snapshot.dispositionMetrics } : {}),
     next_offset: rows.length > args.limit ? args.offset + args.limit : null,
   };
 }
@@ -303,7 +595,7 @@ export async function executeLogActivity(db, input, org, actor = {}) {
   return { grouped: false, activity: project('activity_logs', inserted[0]) };
 }
 
-export async function executeGetDashboard(db, input, org) {
+async function computeDashboardSnapshot(db, input, org) {
   const args = getDashboardSchema.parse(input || {});
   const now = new Date();
 
@@ -569,8 +861,47 @@ export async function executeGetDashboard(db, input, org) {
     .slice(0, args.activity_limit)
     .map(r => project('activity_logs', r));
 
-  // 7. Shared Customized Dashboards (visible to all users)
+  // 7. Disposition Widgets & Full Widget Catalog
+  const dispositionMetrics = computeDispositionMetrics(buyers, now);
+  const kpis = {
+    totalDeals,
+    totalTrend,
+    underContract,
+    ucTrend,
+    closedDeals,
+    closedTrend,
+    potentialRevenue,
+    revenueTrend,
+  };
+  const timeframeMetrics = {
+    timeframe: args.timeframe,
+    dealsAddedCount,
+    listingsRemovedCount,
+    offersDeclinedCount,
+    dealCanceledCount,
+    totalLoisSent,
+    loiSentByUser,
+    totalAgentTextsSent,
+    agentTextsSentByUser,
+    agentConversationsCount,
+    totalOwnerTextsSent,
+    ownerTextsSentByUser,
+    ownerConversationsCount,
+  };
+  const slicedUpcomingTasks = upcomingTasks.slice(0, args.upcoming_tasks_limit);
+  const widgetsRegistry = buildWidgetDataRegistry({
+    kpis,
+    timeframeMetrics,
+    chartData: args.include_chart ? chartData : [],
+    recentDeals,
+    upcomingTasks: slicedUpcomingTasks,
+    recentActivity,
+    dispositionMetrics,
+  });
+
+  // 8. Shared Customized Dashboards (visible to all users)
   let customDashboards = [];
+  const discoveredCustomWidgetTypes = new Set();
   try {
     const { data: cdRows, error: cdError } = await db
       .from('CustomDashboards')
@@ -578,49 +909,111 @@ export async function executeGetDashboard(db, input, org) {
       .order('id', { ascending: true })
       .limit(200);
     if (!cdError && Array.isArray(cdRows)) {
-      customDashboards = cdRows.map(r => ({
-        ...project('CustomDashboards', r),
-        widgets: parseJson(r.widgets, []),
-      }));
+      customDashboards = cdRows.map(r => {
+        const rawWidgets = parseJson(r.widgets, []);
+        for (const w of Array.isArray(rawWidgets) ? rawWidgets : []) {
+          const wt = w?.widgetType || w?.type;
+          if (wt && !widgetsRegistry[wt]) discoveredCustomWidgetTypes.add(String(wt));
+        }
+        return {
+          ...project('CustomDashboards', r),
+          widgets: rawWidgets,
+          resolvedWidgets: hydrateCustomDashboardWidgets(rawWidgets, widgetsRegistry),
+        };
+      });
     }
   } catch {
     // Gracefully skip if CustomDashboards is unavailable
   }
 
+  for (const customType of discoveredCustomWidgetTypes) {
+    widgetsRegistry[customType] = {
+      type: customType,
+      title: customType,
+      category: 'Custom',
+      groups: ['general'],
+      description: 'Custom widget saved on a shared dashboard.',
+      accentColor: '#3B82F6',
+      defaultWidth: 360,
+      defaultHeight: 240,
+      minWidth: 200,
+      minHeight: 120,
+      data: null,
+    };
+  }
+
+  const widgetCatalog = Object.values(widgetsRegistry).map(({ data: _data, ...meta }) => meta);
+
   return {
-    kpis: {
-      totalDeals,
-      totalTrend,
-      underContract,
-      ucTrend,
-      closedDeals,
-      closedTrend,
-      potentialRevenue,
-      revenueTrend,
-    },
-    timeframeMetrics: {
-      timeframe: args.timeframe,
-      dealsAddedCount,
-      listingsRemovedCount,
-      offersDeclinedCount,
-      dealCanceledCount,
-      totalLoisSent,
-      loiSentByUser,
-      totalAgentTextsSent,
-      agentTextsSentByUser,
-      agentConversationsCount,
-      totalOwnerTextsSent,
-      ownerTextsSentByUser,
-      ownerConversationsCount,
-    },
+    kpis,
+    timeframeMetrics,
     ...(args.include_chart ? { chartData } : {}),
     recentDeals,
-    upcomingTasks: upcomingTasks.slice(0, args.upcoming_tasks_limit),
+    upcomingTasks: slicedUpcomingTasks,
     recentActivity,
+    dispositionMetrics,
+    widgetCatalog,
+    widgets: widgetsRegistry,
     customDashboards,
     usersSummary: {
       totalUsers: usersSummary.length,
       users: usersSummary,
     },
+  };
+}
+
+export async function executeGetDashboard(db, input, org) {
+  return computeDashboardSnapshot(db, input, org);
+}
+
+export async function executeGetDashboardWidgets(db, input, org) {
+  const args = getDashboardWidgetsSchema.parse(input || {});
+  const snapshot = await computeDashboardSnapshot(db, {
+    timeframe: args.timeframe,
+    ...(args.deals_added_timeframe !== undefined ? { deals_added_timeframe: args.deals_added_timeframe } : {}),
+    ...(args.lois_timeframe !== undefined ? { lois_timeframe: args.lois_timeframe } : {}),
+    ...(args.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: args.agent_texts_timeframe } : {}),
+    ...(args.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: args.owner_texts_timeframe } : {}),
+    recent_deals_limit: args.recent_deals_limit,
+    upcoming_tasks_limit: args.upcoming_tasks_limit,
+    activity_limit: args.activity_limit,
+    include_chart: args.include_chart,
+  }, org);
+
+  const requestedTypes = new Set([
+    ...(args.widget_type ? [args.widget_type] : []),
+    ...(Array.isArray(args.widget_types) ? args.widget_types : []),
+  ]);
+
+  let dashboards = snapshot.customDashboards;
+  if (args.dashboard_id !== undefined) {
+    dashboards = dashboards.filter(d => String(d.id) === String(args.dashboard_id));
+    for (const d of dashboards) {
+      for (const w of Array.isArray(d.widgets) ? d.widgets : []) {
+        if (w?.widgetType) requestedTypes.add(w.widgetType);
+      }
+    }
+  }
+
+  const filteredWidgets = {};
+  const filteredCatalog = [];
+  for (const meta of snapshot.widgetCatalog) {
+    if (args.group && !(meta.groups || []).includes(args.group)) continue;
+    if (requestedTypes.size > 0 && !requestedTypes.has(meta.type)) continue;
+    filteredCatalog.push(meta);
+    filteredWidgets[meta.type] = snapshot.widgets[meta.type];
+  }
+
+  const includesDisposition =
+    !args.group ||
+    args.group === 'disposition' ||
+    filteredCatalog.some(m => (m.groups || []).includes('disposition'));
+
+  return {
+    timeframe: snapshot.timeframeMetrics.timeframe,
+    widgetCatalog: filteredCatalog,
+    widgets: filteredWidgets,
+    ...(includesDisposition ? { dispositionMetrics: snapshot.dispositionMetrics } : {}),
+    ...(args.include_custom_dashboards ? { customDashboards: dashboards } : {}),
   };
 }

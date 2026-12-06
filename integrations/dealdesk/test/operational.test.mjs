@@ -130,7 +130,7 @@ test('audit is atomic, attributed and retains before/after values; ordinary role
  assert.equal((await pg.query('SELECT title FROM "PluginTasks" WHERE id=$1',[task.id])).rows[0].title,'Test follow-up');
  await pg.exec('DROP TRIGGER reject_audit ON "PluginMutationAudit";');
 });
-test('hosted transport exposes all 64 user-capability tools across all tables, dashboard, activity feed, and user creation',async()=>{
+test('hosted transport exposes all 66 user-capability tools across all tables, dashboard, activity feed, and user creation',async()=>{
  await pg.query('INSERT INTO "OffMarketProperties"(id,"Address","City","State","Zip","Interested","Trash",organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8),($9,$10,$11,$12,$13,$14,$15,$16)',[501,'501 Scouter Way','Decatur','GA','30030',true,false,ORGANIZATION,505,'505 UI Legacy Dr','Atlanta','GA','30306',true,false,null]);
  await pg.query('UPDATE "OffMarketProperties" SET "Text Message 2 Sent"=true,"TMS 2 Date and Time"=$1 WHERE id=505',[new Date().toISOString()]);
  const server=createHostedServer(db,{
@@ -142,7 +142,7 @@ test('hosted transport exposes all 64 user-capability tools across all tables, d
    geminiChat:async input=>`Answer: ${input.message}`,
  });
  const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);const client=new Client({name:'test',version:'1'});await client.connect(b);
- const listed=await client.listTools();assert.equal(listed.tools.length,64);
+ const listed=await client.listTools();assert.equal(listed.tools.length,66);
  for(const [table,name] of [['Buyers','buyer'],['Agents','agent']]) await pg.query(`INSERT INTO "${table}"(id,name,organization_id) VALUES($1,$2,$3)`,[randomUUID(),name,ORGANIZATION]);
  for(const name of ['search_deals','search_buyers','search_agents','search_tasks','search_off_market_properties']) assert.ok((await client.callTool({name,arguments:{limit:1}})).structuredContent.records.length);
  for(const [name,table] of [['buyer','Buyers'],['agent','Agents']]) {const rid=(await pg.query(`SELECT id FROM "${table}" LIMIT 1`)).rows[0].id;assert.ok((await client.callTool({name:'get_'+name,arguments:{[name+'_id']:rid}})).structuredContent.record);}
@@ -308,6 +308,17 @@ test('hosted transport exposes all 64 user-capability tools across all tables, d
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
 
  await client.callTool({name:'delete_off_market_property',arguments:{property_id:omPost012.id}});
+
+ // Apply 016 migration and verify Buyers Project Tracker + Disposition & Dashboard widgets
+ await pg.exec(await readFile(new URL('../backend/016-project-tracker-and-widgets.sql',import.meta.url),'utf8'));
+ const trackerBuyer=(await client.callTool({name:'create_buyer',arguments:{fields:{name:'Tracker Buyer LLC',status:'Vetted Buyer',buyBox:{locations:'30009, 30306',propertyTypes:['New Build']},projectTracker:[{status:'Sold Property',address:'372 Karen Dr, Alpharetta, GA 30009',boughtFor:435000,soldFor:2375000,yearBuild:2025,soldDate:'05/15/2026'}]}}})).structuredContent.record;
+ assert.equal(trackerBuyer.projectTracker.length,1);
+ assert.equal(trackerBuyer['Project Tracker'][0].address,'372 Karen Dr, Alpharetta, GA 30009');
+ const updatedTrackerBuyer=(await client.callTool({name:'update_buyer',arguments:{buyer_id:trackerBuyer.id,expected_revision:trackerBuyer._revision,fields:{'Project Tracker':[...trackerBuyer['Project Tracker'],{status:'Active Listing',address:'120 Peachtree St, Atlanta, GA 30306',boughtFor:500000,soldFor:1100000,soldDate:'06/01/2026'}]}}})).structuredContent.record;
+ assert.equal(updatedTrackerBuyer.projectTracker.length,2);
+ const dispoWidgetRes=(await client.callTool({name:'get_dashboard_widgets',arguments:{group:'disposition'}})).structuredContent;
+ assert.ok(dispoWidgetRes.dispositionMetrics.allBuyers.count>=1);
+ assert.ok(dispoWidgetRes.widgets['vetted-buyers-by-zip'].data.newBuild.rows.some(r=>r.zip==='30009'));
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);
  const before=(await pg.query('SELECT count(*)::int n FROM "PluginMutationAudit"')).rows[0].n;

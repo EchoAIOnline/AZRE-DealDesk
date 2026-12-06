@@ -13,6 +13,7 @@ import {
   createSchema,
   patchSchema,
   project,
+  normalizeBuyerProjectTracker,
   scopeOrgQuery,
   DomainError,
   fail,
@@ -726,6 +727,11 @@ export async function mutate(db, name, input, identity, source = name) {
   }
   if (patch.mls && typeof patch.mls === 'string') patch.mls = patch.mls.trim();
   if (patch.email && typeof patch.email === 'string') patch.email = patch.email.trim();
+  if ((name === 'create_buyer' || name === 'update_buyer') && (patch['Project Tracker'] !== undefined || patch.projectTracker !== undefined)) {
+    const rawTracker = patch['Project Tracker'] !== undefined ? patch['Project Tracker'] : patch.projectTracker;
+    patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, args.request_id || rpcId);
+    delete patch.projectTracker;
+  }
 
   const { data, error } =
     name === 'add_deal_photos'

@@ -14,6 +14,7 @@ import {
   dashboardWriteTools,
   executeGetDashboard,
   executeGetCustomDashboards,
+  executeGetDashboardWidgets,
   executeGetActivityFeed,
   executeLogActivity,
 } from '../src/dashboard.mjs';
@@ -113,7 +114,9 @@ export function createHostedServer(db, { identity, writes = false, zillow, sendE
       } else if (name === 'get_dashboard') {
         result = await executeGetDashboard(db, input, ORGANIZATION);
       } else if (name === 'get_custom_dashboards') {
-        result = await executeGetCustomDashboards(db, input);
+        result = await executeGetCustomDashboards(db, input, ORGANIZATION);
+      } else if (name === 'get_dashboard_widgets') {
+        result = await executeGetDashboardWidgets(db, input, ORGANIZATION);
       } else if (name === 'get_activity_feed') {
         result = await executeGetActivityFeed(db, input, ORGANIZATION);
       } else if (name === 'log_activity') {

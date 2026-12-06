@@ -12,6 +12,7 @@ import { FreeFormWidgetFrame } from './FreeFormWidgetFrame';
 import { AddWidgetDrawer } from './AddWidgetDrawer';
 import { DashboardWidgetMeta, getDefaultDashboardWidgets, getWidgetMeta } from './dashboardWidgets';
 import { BuyerDonutWidget } from './BuyerDonutWidget';
+import { ZIP_AREA_LABELS as SHARED_ZIP_AREA_LABELS } from '../../shared/dashboardWidgetCatalog.mjs';
 
 interface DashboardProps {
     currentUser: UserType | null;
@@ -151,54 +152,7 @@ const getDashboardDedupeKey = (d: Pick<CustomDashboard, 'name' | 'is_default'>):
 
 let dashboardSyncInFlight: Promise<{ merged: CustomDashboard[]; remappedIds: Map<string, string> } | null> | null = null;
 
-const ZIP_AREA_LABELS: Record<string, string> = {
-    '30004': 'Milton / Alpharetta',
-    '30005': 'Alpharetta / Windward',
-    '30009': 'Alpharetta',
-    '30022': 'Johns Creek / Alpharetta',
-    '30024': 'Suwanee',
-    '30030': 'Decatur',
-    '30032': 'Decatur',
-    '30033': 'North Decatur',
-    '30062': 'East Cobb / Marietta',
-    '30064': 'West Marietta',
-    '30066': 'Northeast Marietta',
-    '30067': 'East Cobb / Marietta',
-    '30068': 'East Cobb',
-    '30075': 'Roswell',
-    '30076': 'Roswell',
-    '30080': 'Smyrna',
-    '30082': 'Smyrna',
-    '30092': 'Peachtree Corners',
-    '30097': 'Johns Creek / Duluth',
-    '30305': 'Buckhead',
-    '30306': 'Morningside / Virginia-Highland',
-    '30307': 'Candler Park / Inman Park',
-    '30308': 'Midtown',
-    '30309': 'Midtown / Ansley Park',
-    '30310': 'West End / Oakland City',
-    '30311': 'Cascade',
-    '30312': 'Grant Park / Reynoldstown',
-    '30314': 'Westside / Vine City',
-    '30315': 'South Atlanta / Peoplestown',
-    '30316': 'East Atlanta / Kirkwood',
-    '30317': 'East Lake / Kirkwood',
-    '30318': 'West Midtown / Howell Mill',
-    '30319': 'Brookhaven',
-    '30324': 'LaVista Park / Lindbergh',
-    '30326': 'Buckhead / Lenox',
-    '30327': 'Buckhead',
-    '30328': 'Sandy Springs',
-    '30329': 'Briarcliff / Toco Hills',
-    '30338': 'Dunwoody',
-    '30339': 'Vinings / Cumberland',
-    '30340': 'Doraville',
-    '30341': 'Chamblee',
-    '30342': 'North Buckhead',
-    '30344': 'East Point',
-    '30345': 'Northlake / Briarlake',
-    '30350': 'Sandy Springs',
-};
+const ZIP_AREA_LABELS: Record<string, string> = SHARED_ZIP_AREA_LABELS;
 
 export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents, buyers, onEdit, onUpdate, onDelete, onMove, onAddDeal }) => {
     const navigate = useNavigate();

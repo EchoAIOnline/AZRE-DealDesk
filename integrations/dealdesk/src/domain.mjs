@@ -61,6 +61,55 @@ export const dealDocumentSchema = z.object({
   uploadedAt: z.string().max(100),
 }).strict();
 
+export const buyerProjectSchema = z.object({
+  id: z.string().min(1).max(128).optional(),
+  status: z.enum(['Pre-Construction', 'Active Listing', 'Sold Property']).optional(),
+  address: text,
+  boughtFor: money.optional(),
+  soldFor: money.optional(),
+  yearBuild: z.number().int().min(1600).max(2200).nullable().optional(),
+  soldDate: z.string().max(100).optional(),
+  createdAt: z.string().max(100).optional(),
+}).strict();
+
+export function normalizeBuyerProjectTracker(raw, seed = '') {
+  let listVal = raw;
+  if (typeof listVal === 'string') {
+    try {
+      listVal = JSON.parse(listVal);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(listVal)) return [];
+  return listVal
+    .filter(item => item && typeof item === 'object')
+    .map((item, idx) => {
+      const status = ['Pre-Construction', 'Active Listing', 'Sold Property'].includes(item.status)
+        ? item.status
+        : 'Sold Property';
+      const boughtFor = Number.isFinite(Number(item.boughtFor)) && Number(item.boughtFor) >= 0 ? Number(item.boughtFor) : 0;
+      const soldFor = Number.isFinite(Number(item.soldFor)) && Number(item.soldFor) >= 0 ? Number(item.soldFor) : 0;
+      const yearBuildNum = Number(item.yearBuild);
+      const yearBuild = Number.isInteger(yearBuildNum) && yearBuildNum >= 1600 && yearBuildNum <= 2200 ? yearBuildNum : undefined;
+      const stableId = item.id
+        ? String(item.id).slice(0, 128)
+        : seed
+          ? `proj_${String(seed).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${idx + 1}`
+          : `proj_${idx + 1}`;
+      return {
+        id: stableId,
+        status,
+        address: String(item.address || '').trim(),
+        boughtFor,
+        soldFor,
+        ...(yearBuild !== undefined ? { yearBuild } : {}),
+        soldDate: typeof item.soldDate === 'string' ? item.soldDate.trim() : '',
+        ...(item.createdAt ? { createdAt: String(item.createdAt) } : {}),
+      };
+    });
+}
+
 const fullDealFields = {
   ...comparableFields,
   comparable1: comparable,
@@ -283,6 +332,8 @@ export const fields = {
     photo: z.string().max(2048).nullable(),
     nextFollowUpDate: date.nullable(),
     lastContactDate: date.nullable(),
+    'Project Tracker': z.array(buyerProjectSchema).max(500),
+    projectTracker: z.array(buyerProjectSchema).max(500),
   },
   Agents: {
     name: text,
@@ -596,6 +647,12 @@ export function project(table, record) {
     if (privateColumns.has(k) || record[k] === undefined) continue;
     const val = record[k];
     out[k] = numericFields.has(k) && val !== null && val !== '' && Number.isFinite(Number(val)) ? Number(val) : val;
+  }
+  if (table === 'Buyers') {
+    const rawTracker = record['Project Tracker'] !== undefined ? record['Project Tracker'] : record.projectTracker;
+    const parsedTracker = normalizeBuyerProjectTracker(rawTracker);
+    out['Project Tracker'] = parsedTracker;
+    out.projectTracker = parsedTracker;
   }
   return out;
 }

@@ -364,22 +364,29 @@ define(
 // Dashboard, Activity Feed, and User Account Creation
 define(
   'get_dashboard',
-  dashboardReadTools[0].description,
-  dashboardReadTools[0].schema,
+  dashboardReadTools.find(t => t.name === 'get_dashboard').description,
+  dashboardReadTools.find(t => t.name === 'get_dashboard').schema,
   false,
   (args, client) => client.operate({ action: 'get_dashboard', ...args }),
 );
 define(
   'get_custom_dashboards',
-  dashboardReadTools[1].description,
-  dashboardReadTools[1].schema,
+  dashboardReadTools.find(t => t.name === 'get_custom_dashboards').description,
+  dashboardReadTools.find(t => t.name === 'get_custom_dashboards').schema,
   false,
   (args, client) => client.operate({ action: 'get_custom_dashboards', ...args }),
 );
 define(
+  'get_dashboard_widgets',
+  dashboardReadTools.find(t => t.name === 'get_dashboard_widgets').description,
+  dashboardReadTools.find(t => t.name === 'get_dashboard_widgets').schema,
+  false,
+  (args, client) => client.operate({ action: 'get_dashboard_widgets', ...args }),
+);
+define(
   'get_activity_feed',
-  dashboardReadTools[2].description,
-  dashboardReadTools[2].schema,
+  dashboardReadTools.find(t => t.name === 'get_activity_feed').description,
+  dashboardReadTools.find(t => t.name === 'get_activity_feed').schema,
   false,
   (args, client) => client.operate({ action: 'get_activity_feed', ...args }),
 );

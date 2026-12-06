@@ -79,10 +79,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -103,10 +99,6 @@
         "deal_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -181,10 +173,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -205,10 +193,6 @@
         "deal_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -271,10 +255,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -295,10 +275,6 @@
         "buyer_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -366,10 +342,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -390,10 +362,6 @@
         "agent_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -460,10 +428,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -484,10 +448,6 @@
         "wholesaler_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -550,10 +510,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -1536,10 +1492,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -2527,10 +2479,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -2557,10 +2505,6 @@
         "deal_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -3552,10 +3496,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -4552,10 +4492,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -4582,10 +4518,6 @@
         "deal_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -4774,6 +4706,128 @@
                   "type": "null"
                 }
               ]
+            },
+            "Project Tracker": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "Pre-Construction",
+                      "Active Listing",
+                      "Sold Property"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "boughtFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "soldFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "yearBuild": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1600,
+                        "maximum": 2200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "soldDate": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "projectTracker": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "Pre-Construction",
+                      "Active Listing",
+                      "Sold Property"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "boughtFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "soldFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "yearBuild": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1600,
+                        "maximum": 2200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "soldDate": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -4787,10 +4841,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -4980,6 +5030,128 @@
                   "type": "null"
                 }
               ]
+            },
+            "Project Tracker": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "Pre-Construction",
+                      "Active Listing",
+                      "Sold Property"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "boughtFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "soldFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "yearBuild": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1600,
+                        "maximum": 2200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "soldDate": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "projectTracker": {
+              "maxItems": 500,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "Pre-Construction",
+                      "Active Listing",
+                      "Sold Property"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "boughtFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "soldFor": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "yearBuild": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1600,
+                        "maximum": 2200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "soldDate": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "address"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "additionalProperties": false
@@ -4997,10 +5169,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5027,10 +5195,6 @@
         "buyer_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5219,10 +5383,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -5416,10 +5576,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5446,10 +5602,6 @@
         "agent_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5597,10 +5749,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -5753,10 +5901,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5783,10 +5927,6 @@
         "wholesaler_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -5879,10 +6019,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -5976,10 +6112,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6005,10 +6137,6 @@
         "task_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6046,10 +6174,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6095,10 +6219,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6176,10 +6296,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6234,10 +6350,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -6292,10 +6404,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -6344,10 +6452,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -6382,10 +6486,6 @@
         "limit"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -6546,10 +6646,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -6569,10 +6665,6 @@
         "property_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -8059,10 +8151,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -9559,10 +9647,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -9588,10 +9672,6 @@
         "property_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -9629,10 +9709,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -9643,10 +9719,6 @@
       "type": "object",
       "properties": {},
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -9727,15 +9799,11 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
     "name": "search_workspace_records",
-    "description": "Search any DealDesk workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, OffMarketOfferTextMessageGenerator). Sensitive credentials are omitted.",
+    "description": "Search any DealDesk workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, OffMarketOfferTextMessageGenerator, CustomDashboards). Sensitive credentials are omitted.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -9756,7 +9824,8 @@
             "InboxMessages",
             "MarketData",
             "Integrations",
-            "OffMarketOfferTextMessageGenerator"
+            "OffMarketOfferTextMessageGenerator",
+            "CustomDashboards"
           ]
         },
         "query": {
@@ -9807,10 +9876,6 @@
         "include_archived"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -9836,7 +9901,8 @@
             "InboxMessages",
             "MarketData",
             "Integrations",
-            "OffMarketOfferTextMessageGenerator"
+            "OffMarketOfferTextMessageGenerator",
+            "CustomDashboards"
           ]
         },
         "record_id": {
@@ -9860,10 +9926,6 @@
         "record_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -9889,7 +9951,8 @@
             "InboxMessages",
             "MarketData",
             "Integrations",
-            "OffMarketOfferTextMessageGenerator"
+            "OffMarketOfferTextMessageGenerator",
+            "CustomDashboards"
           ]
         },
         "request_id": {
@@ -9910,10 +9973,6 @@
         "fields"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -9939,7 +9998,8 @@
             "InboxMessages",
             "MarketData",
             "Integrations",
-            "OffMarketOfferTextMessageGenerator"
+            "OffMarketOfferTextMessageGenerator",
+            "CustomDashboards"
           ]
         },
         "record_id": {
@@ -9978,10 +10038,6 @@
         "expected_revision"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -10007,7 +10063,8 @@
             "InboxMessages",
             "MarketData",
             "Integrations",
-            "OffMarketOfferTextMessageGenerator"
+            "OffMarketOfferTextMessageGenerator",
+            "CustomDashboards"
           ]
         },
         "record_id": {
@@ -10037,10 +10094,6 @@
         "record_id"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -10064,10 +10117,6 @@
         "create_deal"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -10086,10 +10135,6 @@
         "url"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -10149,10 +10194,6 @@
         "body"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   },
   {
@@ -10211,10 +10252,6 @@
         "address"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -10234,15 +10271,11 @@
         "message"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
     "name": "get_dashboard",
-    "description": "Read live AZRE DealDesk Dashboard KPIs, 7-day trends, timeframe metrics (LOIs, agent/owner texts, deals added/removed/declined/canceled), 14-day chart series, recent deals, upcoming follow-up tasks, and recent activity feed.",
+    "description": "Read live AZRE DealDesk Dashboard KPIs (acquisition & disposition), 7-day trends, timeframe metrics, 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, widget catalog, live widget datasets, and shared custom dashboards.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -10324,10 +10357,187 @@
         "include_chart"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
+    }
+  },
+  {
+    "name": "get_custom_dashboards",
+    "description": "Read all customized dashboards shared across all DealDesk users, including layout widgets, widget metadata, and live resolved widget data.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "is_default": {
+          "type": "boolean"
+        },
+        "include_data": {
+          "default": true,
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 100,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "offset": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      },
+      "required": [
+        "include_data",
+        "limit",
+        "offset"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "get_dashboard_widgets",
+    "description": "Read the full DealDesk widget catalog (general, acquisition, disposition, plus any custom dashboard widgets) and their live computed datasets, optionally filtered by group, widget_type, widget_types, or dashboard_id.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "group": {
+          "type": "string",
+          "enum": [
+            "general",
+            "acquisition",
+            "disposition"
+          ]
+        },
+        "widget_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "widget_types": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "dashboard_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "timeframe": {
+          "default": "week",
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "deals_added_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "lois_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "agent_texts_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "owner_texts_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "recent_deals_limit": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "upcoming_tasks_limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "activity_limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "include_chart": {
+          "default": true,
+          "type": "boolean"
+        },
+        "include_custom_dashboards": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "timeframe",
+        "recent_deals_limit",
+        "upcoming_tasks_limit",
+        "activity_limit",
+        "include_chart",
+        "include_custom_dashboards"
+      ],
+      "additionalProperties": false
     }
   },
   {
@@ -10385,10 +10595,6 @@
         "sent_text_to_agent_only"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false
     }
   },
   {
@@ -10457,10 +10663,6 @@
         "group_updates"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": false
     }
   },
   {
@@ -10525,10 +10727,6 @@
         "mcp_operational_writes"
       ],
       "additionalProperties": false
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true
     }
   }
 ]

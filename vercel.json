@@ -20,8 +20,12 @@
       "destination": "/api/mcp?view=metadata"
     },
     {
-      "source": "/api/custom-dashboards/(load|save|delete)",
+      "source": "/api/custom-dashboards/(load|save|delete|widgets)",
       "destination": "/api/custom-dashboards?op=$1"
+    },
+    {
+      "source": "/api/dashboard/widgets",
+      "destination": "/api/dashboard-widgets"
     },
     {
       "source": "/api/(.*)",
