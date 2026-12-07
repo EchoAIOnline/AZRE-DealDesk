@@ -20,6 +20,10 @@ import {
 } from './domain.mjs';
 import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 import {
+  buildLinkedBuyerProjectEntry,
+  getBuyerProjectTrackerList,
+} from '../../../shared/compProjectMatching.mjs';
+import {
   offMarketPropertyCreateSchema,
   offMarketPropertyPatchSchema,
   offMarketTemplatesPatchSchema,
@@ -307,6 +311,30 @@ export const operationalTools = [
     description: 'Permanently delete a buyer record.',
     schema: z.object({ buyer_id: id, expected_revision: buyerRevision.optional(), request_id: z.uuid().optional() }).strict(),
     destructive: true,
+  },
+  {
+    name: 'link_comp_to_buyer',
+    description: 'Link a deal comparable sale (or custom property) to an existing buyer by appending a Property Tracker entry to their Project Tracker without overwriting existing projects.',
+    schema: z.object({
+      buyer_id: id,
+      expected_revision: buyerRevision,
+      deal_id: id.optional(),
+      comp_key: z.enum([
+        'renovationComparable1',
+        'renovationComparable2',
+        'renovationComparable3',
+        'newConstructionComparable1',
+        'newConstructionComparable2',
+        'newConstructionComparable3',
+      ]).optional(),
+      address: z.string().trim().min(1).max(500).optional(),
+      status: z.enum(['Pre-Construction', 'Active Listing', 'Sold Property']).default('Sold Property'),
+      boughtFor: z.number().finite().min(0).max(1e10).optional(),
+      soldFor: z.number().finite().min(0).max(1e10).optional(),
+      yearBuild: z.number().int().min(1600).max(2200).optional(),
+      soldDate: z.string().trim().max(50).optional(),
+      request_id: z.uuid().optional(),
+    }).strict().refine(v => Boolean(v.address || (v.deal_id && v.comp_key)), 'Provide address or both deal_id and comp_key.'),
   },
 
   // Agents
@@ -691,6 +719,7 @@ export async function mutate(db, name, input, identity, source = name) {
     randomUUID();
   let patch = { ...(args.fields || {}) };
   let rpcNote = args.body ?? null;
+  let linkedProject = null;
 
   if (name === 'update_offer') {
     rpcTool = 'update_deal';
@@ -730,6 +759,54 @@ export async function mutate(db, name, input, identity, source = name) {
     patch = { _table: args.table, _fields: validated };
   } else if (name === 'delete_workspace_record') {
     patch = { _table: args.table };
+  } else if (name === 'link_comp_to_buyer') {
+    const { data: buyerRows, error: buyerReadErr } = await scopeOrgQuery(
+      db.from('Buyers').select('*'),
+      'Buyers',
+      HOSTED_ORG,
+    ).eq('id', args.buyer_id);
+    if (buyerReadErr) fail('DATABASE_ERROR', 'Failed reading buyer record.');
+    if (!buyerRows || buyerRows.length !== 1) fail('NOT_FOUND', 'Buyer not found.');
+    const buyerRow = buyerRows[0];
+    if (buyerRow.pluginArchivedAt) fail('ARCHIVED', 'Restore this buyer before editing.');
+    if (buyerRow.pluginRevision !== args.expected_revision) {
+      fail('CONFLICT', 'The buyer record changed. Read it again with get_buyer before retrying.');
+    }
+
+    let compSource = null;
+    if (args.deal_id && args.comp_key) {
+      const { data: dealRows, error: dealErr } = await scopeOrgQuery(
+        db.from('Deals').select('*'),
+        'Deals',
+        HOSTED_ORG,
+      ).eq('id', args.deal_id).is('pluginArchivedAt', null);
+      if (dealErr) fail('DATABASE_ERROR', 'Failed reading deal comparable.');
+      if (!dealRows || dealRows.length !== 1) fail('NOT_FOUND', 'Deal not found.');
+      const rawComp = dealRows[0][args.comp_key];
+      compSource = typeof rawComp === 'string'
+        ? (() => { try { return JSON.parse(rawComp); } catch { return null; } })()
+        : rawComp;
+    }
+
+    const newEntry = buildLinkedBuyerProjectEntry({
+      comp: compSource,
+      address: args.address,
+      status: args.status,
+      boughtFor: args.boughtFor,
+      soldFor: args.soldFor,
+      yearBuild: args.yearBuild,
+      soldDate: args.soldDate,
+      seed: args.request_id || args.buyer_id,
+    });
+    if (!newEntry) fail('INVALID_REQUEST', 'A valid property address is required to add to Project Tracker.');
+
+    const existingProjects = getBuyerProjectTrackerList(buyerRow);
+    const updatedTracker = normalizeBuyerProjectTracker([newEntry, ...existingProjects], args.request_id || args.buyer_id);
+    linkedProject = newEntry;
+    rpcTool = 'update_buyer';
+    rpcSource = source || 'link_comp_to_buyer';
+    rpcId = args.buyer_id;
+    patch = { 'Project Tracker': updatedTracker };
   }
 
   if (patch.address && typeof patch.address === 'string') {
@@ -840,5 +917,5 @@ export async function mutate(db, name, input, identity, source = name) {
   const table = mutationResult.moved_to || inferTable(name, args);
   // Preserve every business field in the complete mutation result, but omit tenancy/internal controls.
   const { organization_id, pluginRevision, pluginArchiveReason, supabaseKey, twilioAuthToken, mlsApiKey, ...record } = mutationResult.record;
-  return { ...mutationResult, record: { ...record, ...project(table, mutationResult.record), _revision: pluginRevision } };
+  return { ...mutationResult, ...(linkedProject ? { project: linkedProject } : {}), record: { ...record, ...project(table, mutationResult.record), _revision: pluginRevision } };
 }

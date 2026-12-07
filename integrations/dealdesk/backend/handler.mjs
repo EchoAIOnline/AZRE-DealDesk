@@ -23,7 +23,14 @@ import { validateZillowUrl, mapZillow, safeZillowData } from '../src/zillow.mjs'
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
 import { createUserDirect } from '../src/users.mjs';
 import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
-import { findBuyersMatchingAddress, findCompBuyerMatchesForDeal, doesBuyerProjectTrackerMatchQuery } from '../../../shared/compProjectMatching.mjs';
+import {
+  findBuyersMatchingAddress,
+  findCompBuyerMatchesForDeal,
+  doesBuyerProjectTrackerMatchQuery,
+  doesBuyerNameOrCompanyMatchQuery,
+  buildLinkedBuyerProjectEntry,
+  getBuyerProjectTrackerList,
+} from '../../../shared/compProjectMatching.mjs';
 
 const contactMoveTables = ['Buyers', 'Agents', 'Wholesalers'];
 const noteFieldFor = table => (table === 'Deals' || table === 'JVDeals' ? 'logs' : table === 'OffMarketProperties' ? 'Notes' : 'notes');
@@ -40,11 +47,25 @@ const requestSchema = z.object({
     'read', 'create', 'update', 'delete', 'append_note', 'archive', 'restore',
     'move_deal', 'move_contact', 'send_email', 'zillow_scrape', 'gemini_comps', 'gemini_chat',
     'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'log_activity',
-    'match_comp_investors',
+    'match_comp_investors', 'link_comp_to_buyer',
   ]),
   table: z.enum(tables).optional(),
   id: recordId.optional(),
   deal_id: recordId.optional(),
+  buyer_id: recordId.optional(),
+  comp_key: z.enum([
+    'renovationComparable1',
+    'renovationComparable2',
+    'renovationComparable3',
+    'newConstructionComparable1',
+    'newConstructionComparable2',
+    'newConstructionComparable3',
+  ]).optional(),
+  status: z.enum(['Pre-Construction', 'Active Listing', 'Sold Property']).optional(),
+  boughtFor: z.number().finite().min(0).max(1e10).optional(),
+  soldFor: z.number().finite().min(0).max(1e10).optional(),
+  yearBuild: z.number().int().min(1600).max(2200).optional(),
+  soldDate: z.string().max(50).optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
   filters: z.record(z.string(), z.union([z.string().max(1000), z.boolean(), z.number()])).optional(),
   query: z.string().max(200).optional(),
@@ -392,6 +413,55 @@ export async function executeOperation(db, input, config) {
     };
   }
 
+  if (req.action === 'link_comp_to_buyer') {
+    const p = req.payload && typeof req.payload === 'object' ? req.payload : req;
+    const targetBuyerId = req.buyer_id ?? p.buyer_id ?? req.id;
+    if (!targetBuyerId || req.expected_revision === undefined) {
+      fail('INVALID_REQUEST', 'buyer_id and expected_revision are required for link_comp_to_buyer.');
+    }
+    const buyerRows = checkDb(await scoped(db, 'Buyers', org).eq('id', targetBuyerId));
+    if (buyerRows.length !== 1) fail('NOT_FOUND', 'Buyer not found in this organization.');
+    const buyerRow = buyerRows[0];
+    if (buyerRow.pluginArchivedAt) fail('ARCHIVED', 'Restore this buyer before editing.');
+    if (buyerRow.pluginRevision !== undefined && buyerRow.pluginRevision !== req.expected_revision) {
+      fail('CONFLICT', 'The buyer record changed. Read it again before retrying.');
+    }
+
+    const targetDealId = req.deal_id ?? p.deal_id;
+    const compKey = req.comp_key ?? p.comp_key;
+    let compSource = null;
+    if (targetDealId && compKey) {
+      const dealRows = checkDb(await scoped(db, 'Deals', org).eq('id', targetDealId).is('pluginArchivedAt', null));
+      if (dealRows.length !== 1) fail('NOT_FOUND', 'Active deal not found in this organization.');
+      const rawComp = dealRows[0][compKey];
+      compSource = typeof rawComp === 'string'
+        ? (() => { try { return JSON.parse(rawComp); } catch { return null; } })()
+        : rawComp;
+    }
+
+    const newEntry = buildLinkedBuyerProjectEntry({
+      comp: compSource,
+      address: p.address ?? req.address,
+      status: p.status ?? req.status,
+      boughtFor: p.boughtFor ?? req.boughtFor,
+      soldFor: p.soldFor ?? req.soldFor,
+      yearBuild: p.yearBuild ?? req.yearBuild,
+      soldDate: p.soldDate ?? req.soldDate,
+      seed: req.request_id || String(targetBuyerId),
+    });
+    if (!newEntry) fail('INVALID_REQUEST', 'A valid property address (or deal_id + comp_key) is required.');
+
+    const existingProjects = getBuyerProjectTrackerList(buyerRow);
+    const updatedTracker = normalizeBuyerProjectTracker([newEntry, ...existingProjects], req.request_id || String(targetBuyerId));
+    let updateQ = scopeOrgQuery(db.from('Buyers').update({ 'Project Tracker': updatedTracker }).eq('id', targetBuyerId), 'Buyers', org);
+    if (buyerRow.pluginRevision !== undefined) {
+      updateQ = updateQ.eq('pluginRevision', req.expected_revision);
+    }
+    const updatedRows = checkDb(await updateQ.select('*'));
+    if (updatedRows.length !== 1) fail('CONFLICT', 'The buyer record changed during the update. Read it again before retrying.');
+    return { record: expose('Buyers', updatedRows[0]), project: newEntry };
+  }
+
   // --- Workflow Move Actions ---
   if (req.action === 'move_deal') {
     if (!req.id || req.expected_revision === undefined || !req.target_pipeline) {
@@ -528,12 +598,18 @@ export async function executeOperation(db, input, config) {
         next_offset: deduped.length > req.offset + req.limit ? req.offset + req.limit : null,
       };
     }
+    const buyerSearchPredicate =
+      table === 'Buyers' && (req.query || req.project_tracker_query)
+        ? row =>
+            (!req.query || doesBuyerNameOrCompanyMatchQuery(row, req.query)) &&
+            (!req.project_tracker_query || doesBuyerProjectTrackerMatchQuery(row, req.project_tracker_query))
+        : null;
     const { rows, hasMore } = await runFilteredQuery({
       buildQuery: () => {
         let q = scoped(db, table, org);
         if (req.id !== undefined) q = q.eq('id', req.id);
         if (!req.include_archived && !isCustomDashboards) q = q.is('pluginArchivedAt', null);
-        if (req.query) {
+        if (req.query && table !== 'Buyers') {
           // Do not interpolate user text into PostgREST's OR/filter grammar.
           const column = searchQueryColumn[table] || 'name';
           q = q.ilike(column, `%${req.query.replace(/[\\%_]/g, '\\$&')}%`);
@@ -541,9 +617,7 @@ export async function executeOperation(db, input, config) {
         return q.order(table === 'Buyers' ? 'name' : 'id', { ascending: true });
       },
       filters: req.filters || {},
-      predicate: table === 'Buyers' && req.project_tracker_query
-        ? row => doesBuyerProjectTrackerMatchQuery(row, req.project_tracker_query)
-        : null,
+      predicate: buyerSearchPredicate,
       offset: req.offset,
       limit: req.limit,
       onError: error => checkDb({ data: null, error }),

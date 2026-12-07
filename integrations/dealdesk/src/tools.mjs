@@ -49,7 +49,7 @@ for (const [singular, plural, table] of [
   );
   define(
     `search_${plural}`,
-    `Search ${plural} in the configured DealDesk organization. query searches ${table === 'Deals' || table === 'JVDeals' ? 'address' : table === 'PluginTasks' ? 'title' : 'name'}; filters are exact matches.${table === 'Buyers' ? ' project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate.' : ''} Follow next_offset for more pages.`,
+    `Search ${plural} in the configured DealDesk organization. query searches ${table === 'Deals' || table === 'JVDeals' ? 'address' : table === 'PluginTasks' ? 'title' : table === 'Buyers' ? 'contact name or companyName' : 'name'}; filters are exact matches.${table === 'Buyers' ? ' project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate.' : ''} Follow next_offset for more pages.`,
     z.object({
       query: z.string().max(200).optional(),
       filters: z.object(filterShape).strict().optional(),
@@ -204,6 +204,46 @@ define(
     action: 'match_comp_investors',
     ...(args.deal_id ? { deal_id: args.deal_id } : {}),
     ...(args.address ? { address: args.address } : {}),
+  }),
+);
+
+define(
+  'link_comp_to_buyer',
+  'Link a deal comparable sale (or custom property) to an existing buyer by appending a Property Tracker entry to their Project Tracker without overwriting existing projects.',
+  z.object({
+    buyer_id: id,
+    ...mutation,
+    deal_id: id.optional(),
+    comp_key: z.enum([
+      'renovationComparable1',
+      'renovationComparable2',
+      'renovationComparable3',
+      'newConstructionComparable1',
+      'newConstructionComparable2',
+      'newConstructionComparable3',
+    ]).optional(),
+    address: z.string().trim().min(1).max(500).optional(),
+    status: z.enum(['Pre-Construction', 'Active Listing', 'Sold Property']).default('Sold Property'),
+    boughtFor: z.number().finite().min(0).max(1e10).optional(),
+    soldFor: z.number().finite().min(0).max(1e10).optional(),
+    yearBuild: z.number().int().min(1600).max(2200).optional(),
+    soldDate: z.string().trim().max(50).optional(),
+    request_id: z.uuid().optional(),
+  }).strict().refine(v => Boolean(v.address || (v.deal_id && v.comp_key)), { message: 'Provide address or both deal_id and comp_key.' }),
+  true,
+  (args, client) => client.operate({
+    action: 'link_comp_to_buyer',
+    buyer_id: args.buyer_id,
+    expected_revision: args.expected_revision,
+    ...(args.deal_id ? { deal_id: args.deal_id } : {}),
+    ...(args.comp_key ? { comp_key: args.comp_key } : {}),
+    ...(args.address ? { address: args.address } : {}),
+    status: args.status,
+    ...(args.boughtFor !== undefined ? { boughtFor: args.boughtFor } : {}),
+    ...(args.soldFor !== undefined ? { soldFor: args.soldFor } : {}),
+    ...(args.yearBuild !== undefined ? { yearBuild: args.yearBuild } : {}),
+    ...(args.soldDate !== undefined ? { soldDate: args.soldDate } : {}),
+    ...(args.request_id ? { request_id: args.request_id } : {}),
   }),
 );
 

@@ -374,3 +374,48 @@ export function doesBuyerProjectTrackerMatchQuery(buyer, query) {
   return projects.some(project => doesProjectMatchQuery(project, rawQuery));
 }
 
+/**
+ * @param {any} buyer
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function doesBuyerNameOrCompanyMatchQuery(buyer, query) {
+  const rawQuery = String(query || '').trim().toLowerCase();
+  if (!rawQuery) return true;
+  if (!buyer || typeof buyer !== 'object') return false;
+  const name = String(buyer.name || '').toLowerCase();
+  const company = String(buyer.companyName || '').toLowerCase();
+  const combined = `${name} ${company}`.trim();
+  if (!combined) return false;
+  const words = rawQuery.split(/\s+/).filter(Boolean);
+  return words.every(w => combined.includes(w));
+}
+
+/**
+ * @param {{ comp?: any; address?: string; status?: 'Pre-Construction' | 'Active Listing' | 'Sold Property'; boughtFor?: number; soldFor?: number; yearBuild?: number; soldDate?: string; seed?: string }} params
+ */
+export function buildLinkedBuyerProjectEntry({ comp = null, address, status, boughtFor, soldFor, yearBuild, soldDate, seed = '' } = {}) {
+  const base = comp ? buildProjectFromComparable(comp) : null;
+  const resolvedAddress = String(address !== undefined ? address : base?.address || '').trim();
+  if (!resolvedAddress) return null;
+  const resolvedStatus =
+    status === 'Pre-Construction' || status === 'Active Listing' || status === 'Sold Property'
+      ? status
+      : (base?.status || 'Sold Property');
+  const resolvedBoughtFor = Number(boughtFor !== undefined ? boughtFor : base?.boughtFor || 0) || 0;
+  const resolvedSoldFor = Number(soldFor !== undefined ? soldFor : base?.soldFor || 0) || 0;
+  const parsedYear = Number(yearBuild);
+  const resolvedSoldDate = formatProjectSoldDate(soldDate !== undefined ? soldDate : base?.soldDate || '');
+  const idSeed = seed ? `${seed}_` : '';
+  return {
+    id: `proj_${idSeed}${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    status: resolvedStatus,
+    address: resolvedAddress,
+    boughtFor: resolvedBoughtFor,
+    soldFor: resolvedSoldFor,
+    ...(Number.isInteger(parsedYear) && parsedYear > 0 ? { yearBuild: parsedYear } : {}),
+    soldDate: resolvedSoldDate,
+    createdAt: new Date().toISOString(),
+  };
+}
+

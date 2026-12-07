@@ -311,9 +311,11 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
 
  // Apply 016 migration and verify Buyers Project Tracker + Disposition & Dashboard widgets
  await pg.exec(await readFile(new URL('../backend/016-project-tracker-and-widgets.sql',import.meta.url),'utf8'));
- const trackerBuyer=(await client.callTool({name:'create_buyer',arguments:{fields:{name:'Tracker Buyer LLC',status:'Vetted Buyer',buyBox:{locations:'30009, 30306',propertyTypes:['New Build']},projectTracker:[{status:'Sold Property',address:'372 Karen Dr, Alpharetta, GA 30009',boughtFor:435000,soldFor:2375000,yearBuild:2025,soldDate:'05/15/2026'}]}}})).structuredContent.record;
+ const trackerBuyer=(await client.callTool({name:'create_buyer',arguments:{fields:{name:'Tracker Buyer LLC',companyName:'Peachtree Capital Holdings',status:'Vetted Buyer',buyBox:{locations:'30009, 30306',propertyTypes:['New Build']},projectTracker:[{status:'Sold Property',address:'372 Karen Dr, Alpharetta, GA 30009',boughtFor:435000,soldFor:2375000,yearBuild:2025,soldDate:'05/15/2026'}]}}})).structuredContent.record;
  assert.equal(trackerBuyer.projectTracker.length,1);
  assert.equal(trackerBuyer['Project Tracker'][0].address,'372 Karen Dr, Alpharetta, GA 30009');
+ const companySearch=(await client.callTool({name:'search_buyers',arguments:{query:'Peachtree Capital'}})).structuredContent;
+ assert.ok(companySearch.records.some(b=>b.id===trackerBuyer.id));
  const updatedTrackerBuyer=(await client.callTool({name:'update_buyer',arguments:{buyer_id:trackerBuyer.id,expected_revision:trackerBuyer._revision,fields:{'Project Tracker':[...trackerBuyer['Project Tracker'],{status:'Active Listing',address:'120 Peachtree St, Atlanta, GA 30306',boughtFor:500000,soldFor:1100000,soldDate:'06/01/2026'}]}}})).structuredContent.record;
  assert.equal(updatedTrackerBuyer.projectTracker.length,2);
  const trackerSearchAddr=(await client.callTool({name:'search_buyers',arguments:{project_tracker_query:'Karen Drive'}})).structuredContent;
@@ -334,6 +336,15 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  const addrMatchRes=(await client.callTool({name:'match_comp_investors',arguments:{address:'372 Karen Dr, Alpharetta, GA 30009'}})).structuredContent;
  assert.equal(addrMatchRes.status,'Buyer Match');
  assert.equal(addrMatchRes.matchedBuyers[0].buyerId,trackerBuyer.id);
+ const linkedBuyerRes=(await client.callTool({name:'link_comp_to_buyer',arguments:{buyer_id:trackerBuyer.id,expected_revision:updatedTrackerBuyer._revision,deal_id:compDeal.id,comp_key:'newConstructionComparable1',status:'Sold Property',boughtFor:650000,yearBuild:2026}})).structuredContent;
+ assert.equal(linkedBuyerRes.record.projectTracker.length,3);
+ assert.equal(linkedBuyerRes.project.address,'999 Unmatched New Build Way, Atlanta, GA 30306');
+ assert.equal(linkedBuyerRes.project.boughtFor,650000);
+ assert.equal(linkedBuyerRes.project.soldFor,1950000);
+ assert.equal(linkedBuyerRes.project.yearBuild,2026);
+ const compMatchAfterLink=(await client.callTool({name:'match_comp_investors',arguments:{deal_id:compDeal.id}})).structuredContent;
+ assert.equal(compMatchAfterLink.matchedCount,2);
+ assert.equal(compMatchAfterLink.unmatchedCount,0);
  await client.callTool({name:'delete_deal',arguments:{deal_id:compDeal.id}});
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);

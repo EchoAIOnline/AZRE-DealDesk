@@ -6,7 +6,14 @@ import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations
 import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { dedupeCustomDashboards } from "../../shared/dashboardWidgetCatalog.mjs";
-import { findBuyersMatchingAddress, findCompBuyerMatchesForDeal, doesBuyerProjectTrackerMatchQuery } from "../../shared/compProjectMatching.mjs";
+import {
+  findBuyersMatchingAddress,
+  findCompBuyerMatchesForDeal,
+  doesBuyerProjectTrackerMatchQuery,
+  doesBuyerNameOrCompanyMatchQuery,
+  buildLinkedBuyerProjectEntry,
+  getBuyerProjectTrackerList,
+} from "../../shared/compProjectMatching.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
@@ -249,6 +256,73 @@ export default async function handler(req: any, res: any) {
       });
     }
 
+    if (action === "link_comp_to_buyer") {
+      const params = payload && typeof payload === "object" ? payload : body;
+      const targetBuyerId = body.buyer_id ?? params.buyer_id ?? id;
+      if (!targetBuyerId) {
+        return res.status(400).json({ error: "Missing buyer_id for link_comp_to_buyer" });
+      }
+      const { data: buyerRows, error: buyerErr } = await supabase
+        .from("Buyers")
+        .select("*")
+        .eq("organization_id", org)
+        .eq("id", targetBuyerId)
+        .is("pluginArchivedAt", null);
+      if (buyerErr) return res.status(400).json({ error: buyerErr.message });
+      if (!buyerRows?.length) return res.status(404).json({ error: "Buyer not found" });
+      const buyerRow = buyerRows[0];
+
+      const targetDealId = body.deal_id ?? params.deal_id;
+      const compKey = body.comp_key ?? params.comp_key;
+      let compSource: any = null;
+      if (targetDealId && compKey) {
+        const { data: dealRows, error: dealErr } = await supabase
+          .from("Deals")
+          .select("*")
+          .eq("organization_id", org)
+          .eq("id", targetDealId)
+          .is("pluginArchivedAt", null);
+        if (dealErr) return res.status(400).json({ error: dealErr.message });
+        if (!dealRows?.length) return res.status(404).json({ error: "Deal not found" });
+        const rawComp = dealRows[0][compKey];
+        compSource = typeof rawComp === "string"
+          ? (() => { try { return JSON.parse(rawComp); } catch { return null; } })()
+          : rawComp;
+      }
+
+      const projectInput = params.project && typeof params.project === "object" ? params.project : params;
+      const newEntry = buildLinkedBuyerProjectEntry({
+        comp: compSource,
+        address: projectInput.address ?? body.address,
+        status: projectInput.status ?? body.status,
+        boughtFor: projectInput.boughtFor ?? body.boughtFor,
+        soldFor: projectInput.soldFor ?? body.soldFor,
+        yearBuild: projectInput.yearBuild ?? body.yearBuild,
+        soldDate: projectInput.soldDate ?? body.soldDate,
+        seed: String(targetBuyerId),
+      });
+      if (!newEntry) {
+        return res.status(400).json({ error: "A valid property address (or deal_id + comp_key) is required for link_comp_to_buyer" });
+      }
+
+      const existingProjects = getBuyerProjectTrackerList(buyerRow);
+      const updatedTracker = normalizeBuyerProjectTracker([newEntry, ...existingProjects], String(targetBuyerId));
+      const { data: updatedRows, error: updErr } = await supabase
+        .from("Buyers")
+        .update({ "Project Tracker": updatedTracker })
+        .eq("organization_id", org)
+        .eq("id", targetBuyerId)
+        .select();
+      if (updErr) return res.status(400).json({ error: updErr.message });
+      return res.status(200).json({
+        success: true,
+        data: {
+          record: sanitizeRow("Buyers", updatedRows?.[0]),
+          project: newEntry,
+        },
+      });
+    }
+
     if (action === "move_deal") {
       const targetPipeline = body.target_pipeline || payload?.target_pipeline;
       if (!id || !["mls", "off-market", "azre-queue", "dfd"].includes(targetPipeline)) {
@@ -337,6 +411,7 @@ export default async function handler(req: any, res: any) {
         const filterTrackerQuery = rawFilters.project_tracker_query ?? rawFilters.projectTracker;
         if (rawFilters.project_tracker_query !== undefined) delete rawFilters.project_tracker_query;
         if (rawFilters.projectTracker !== undefined) delete rawFilters.projectTracker;
+        const rawQuery = typeof body.query === "string" ? body.query.trim() : "";
         const rawProjectTrackerQuery =
           body.project_tracker_query ?? body.projectTrackerQuery ?? payload?.project_tracker_query ?? filterTrackerQuery;
         const projectTrackerQuery = typeof rawProjectTrackerQuery === "string" ? rawProjectTrackerQuery.trim() : "";
@@ -345,10 +420,15 @@ export default async function handler(req: any, res: any) {
           ...rawFilters,
         };
         const hasUnsafeKey = Object.keys(combinedFilters).some(k => combinedFilters[k] !== undefined && !isPostgrestSafeFilterKey(k));
-        if (hasUnsafeKey || (table === "Buyers" && projectTrackerQuery)) {
+        if (hasUnsafeKey || (table === "Buyers" && (projectTrackerQuery || rawQuery))) {
           const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;
           const limit = typeof body.limit === "number" && body.limit > 0 ? Math.min(body.limit, 500) : 1000;
           let queryErr: any = null;
+          const buyerPredicate = table === "Buyers"
+            ? (row: any) =>
+                (!rawQuery || doesBuyerNameOrCompanyMatchQuery(row, rawQuery)) &&
+                (!projectTrackerQuery || doesBuyerProjectTrackerMatchQuery(row, projectTrackerQuery))
+            : null;
           const { rows } = await runFilteredQuery({
             buildQuery: () => {
               let q = supabase.from(table).select("*");
@@ -356,9 +436,7 @@ export default async function handler(req: any, res: any) {
               return q.order(table === "Buyers" ? "name" : "id", { ascending: true });
             },
             filters: combinedFilters,
-            predicate: table === "Buyers" && projectTrackerQuery
-              ? row => doesBuyerProjectTrackerMatchQuery(row, projectTrackerQuery)
-              : null,
+            predicate: buyerPredicate,
             offset: table === "CustomDashboards" && id === undefined ? 0 : offset,
             limit: table === "CustomDashboards" && id === undefined ? 1000 : limit,
             onError: err => {
