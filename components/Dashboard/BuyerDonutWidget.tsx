@@ -26,8 +26,8 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
 
   const activeId = hoveredId ?? selectedId;
 
-  const radius = 72;
-  const baseStrokeWidth = 28;
+  const radius = 81;
+  const baseStrokeWidth = 25;
   const circumference = 2 * Math.PI * radius;
 
   const chartSlices = useMemo(() => {
@@ -90,6 +90,63 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
     };
   }, [activeSegment, centerMode, primarySegment, total]);
 
+  const centerLayout = useMemo(() => {
+    const primary = centerReadout.primary;
+    const secondary = centerReadout.secondary.trim();
+
+    let lines: string[];
+    if (secondary.length <= 12 || !secondary.includes(' ')) {
+      lines = [secondary];
+    } else {
+      const words = secondary.split(/\s+/);
+      let bestSplit = 1;
+      let bestDiff = Infinity;
+      for (let i = 1; i < words.length; i++) {
+        const l1 = words.slice(0, i).join(' ');
+        const l2 = words.slice(i).join(' ');
+        const diff = Math.abs(l1.length - l2.length);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestSplit = i;
+        }
+      }
+      lines = [words.slice(0, bestSplit).join(' '), words.slice(bestSplit).join(' ')];
+    }
+
+    const isTwoLines = lines.length > 1;
+    const primaryFontSize =
+      primary.length >= 4
+        ? isTwoLines
+          ? 32
+          : 34
+        : primary.length === 3
+          ? isTwoLines
+            ? 36
+            : 38
+          : 41;
+
+    const maxLineLen = Math.max(...lines.map((l) => l.length), 1);
+    const maxAllowedLineWidth = isTwoLines ? 98 : 104;
+    const secondaryFontSize = Math.max(
+      9.5,
+      Math.min(isTwoLines ? 13.5 : 14, Number((maxAllowedLineWidth / (maxLineLen * 0.58)).toFixed(1)))
+    );
+
+    const primaryY = isTwoLines ? 91 : 96;
+    const firstLineY = isTwoLines ? 112 : 118;
+    const lineStep = Math.round(secondaryFontSize * 1.22);
+
+    return {
+      primary,
+      primaryFontSize,
+      primaryY,
+      lines,
+      secondaryFontSize,
+      firstLineY,
+      lineStep,
+    };
+  }, [centerReadout]);
+
   const toggleSelected = (id: string) => {
     setSelectedId((prev) => (prev === id ? null : id));
   };
@@ -109,69 +166,88 @@ export const BuyerDonutWidget: React.FC<BuyerDonutWidgetProps> = ({
         {title}
       </h3>
 
-      <div className="flex-1 min-h-[140px] flex items-center justify-center py-2">
-        <div className="relative h-full max-h-[210px] aspect-square max-w-full flex items-center justify-center">
-          <svg
-            viewBox="0 0 200 200"
-            className="w-full h-full overflow-visible"
-            role="img"
-            aria-label={`${title} donut chart`}
-          >
-            {/* Empty / base track ring */}
-            <circle
-              cx="100"
-              cy="100"
-              r={radius}
-              fill="none"
-              strokeWidth={baseStrokeWidth}
-              onClick={() => setSelectedId(null)}
-              className="stroke-gray-100 dark:stroke-gray-700/60"
-            />
-            <g transform="rotate(-90 100 100)">
-              {orderedSlices.map((slice) => {
-                const isHighlighted = activeId === slice.id;
-                const isDimmed = activeId !== null && !isHighlighted;
-                return (
-                  <circle
-                    key={slice.id}
-                    cx="100"
-                    cy="100"
-                    r={radius}
-                    fill="none"
-                    stroke={slice.color}
-                    strokeWidth={isHighlighted ? baseStrokeWidth + 3 : baseStrokeWidth}
-                    strokeDasharray={`${slice.dashLength} ${circumference}`}
-                    strokeDashoffset={slice.dashOffset}
-                    shapeRendering="geometricPrecision"
-                    onMouseEnter={() => setHoveredId(slice.id)}
-                    onMouseLeave={() => setHoveredId(null)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSelected(slice.id);
-                    }}
-                    className="cursor-pointer transition-all duration-200"
-                    style={{
-                      opacity: isDimmed ? 0.3 : 1,
-                    }}
-                  />
-                );
-              })}
-            </g>
-          </svg>
+      <div className="flex-1 min-h-[140px] flex items-center justify-center py-1 overflow-hidden">
+        <svg
+          viewBox="0 0 200 200"
+          preserveAspectRatio="xMidYMid meet"
+          className="w-full h-full max-w-[260px] max-h-[260px]"
+          role="img"
+          aria-label={`${title} donut chart`}
+          style={{ fontVariantNumeric: 'tabular-nums' }}
+        >
+          {/* Empty / base track ring */}
+          <circle
+            cx="100"
+            cy="100"
+            r={radius}
+            fill="none"
+            strokeWidth={baseStrokeWidth}
+            onClick={() => setSelectedId(null)}
+            className="stroke-gray-100 dark:stroke-gray-700/60"
+          />
+          <g transform="rotate(-90 100 100)">
+            {orderedSlices.map((slice) => {
+              const isHighlighted = activeId === slice.id;
+              const isDimmed = activeId !== null && !isHighlighted;
+              return (
+                <circle
+                  key={slice.id}
+                  cx="100"
+                  cy="100"
+                  r={radius}
+                  fill="none"
+                  stroke={slice.color}
+                  strokeWidth={isHighlighted ? baseStrokeWidth + 3 : baseStrokeWidth}
+                  strokeDasharray={`${slice.dashLength} ${circumference}`}
+                  strokeDashoffset={slice.dashOffset}
+                  shapeRendering="geometricPrecision"
+                  onMouseEnter={() => setHoveredId(slice.id)}
+                  onMouseLeave={() => setHoveredId(null)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleSelected(slice.id);
+                  }}
+                  className="cursor-pointer transition-all duration-200"
+                  style={{
+                    opacity: isDimmed ? 0.3 : 1,
+                  }}
+                />
+              );
+            })}
+          </g>
 
-          {/* Center readout */}
-          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
-            <span className="text-2xl sm:text-3xl xl:text-4xl font-bold text-gray-900 dark:text-white tracking-tight tabular-nums leading-none">
-              {centerReadout.primary}
-            </span>
-            <span className="mt-1.5 text-xs sm:text-sm font-medium text-gray-500 dark:text-gray-400 leading-tight max-w-[118px] truncate">
-              {centerReadout.secondary}
-            </span>
-          </div>
-        </div>
+          {/* Center readout scaled inside the SVG donut hole */}
+          <g pointerEvents="none">
+            <text
+              x="100"
+              y={centerLayout.primaryY}
+              textAnchor="middle"
+              fontSize={centerLayout.primaryFontSize}
+              fontWeight="700"
+              letterSpacing="-0.025em"
+              className="fill-gray-900 dark:fill-white select-none"
+            >
+              {centerLayout.primary}
+            </text>
+            {centerLayout.lines.map((line, idx) => (
+              <text
+                key={`${idx}-${line}`}
+                x="100"
+                y={centerLayout.firstLineY + idx * centerLayout.lineStep}
+                textAnchor="middle"
+                fontSize={centerLayout.secondaryFontSize}
+                fontWeight="500"
+                className="fill-gray-500 dark:fill-gray-400 select-none"
+              >
+                {line}
+              </text>
+            ))}
+          </g>
+        </svg>
       </div>
 
-      <div className="space-y-1 shrink-0 pt-2">
+      {/* Reserve consistent 5-row height so donut charts match size across cards */}
+      <div className="space-y-1 shrink-0 pt-2 min-h-[164px]">
         {segments.map((seg) => {
           const isSelected = selectedId === seg.id;
           const isHighlighted = activeId === seg.id;

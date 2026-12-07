@@ -12,7 +12,7 @@ import { FreeFormWidgetFrame } from './FreeFormWidgetFrame';
 import { AddWidgetDrawer } from './AddWidgetDrawer';
 import { DashboardWidgetMeta, getDefaultDashboardWidgets, getWidgetMeta } from './dashboardWidgets';
 import { BuyerDonutWidget } from './BuyerDonutWidget';
-import { ZIP_AREA_LABELS as SHARED_ZIP_AREA_LABELS } from '../../shared/dashboardWidgetCatalog.mjs';
+import { computeDispositionMetrics } from '../../shared/dashboardWidgetCatalog.mjs';
 
 interface DashboardProps {
     currentUser: UserType | null;
@@ -151,8 +151,6 @@ const getDashboardDedupeKey = (d: Pick<CustomDashboard, 'name' | 'is_default'>):
 };
 
 let dashboardSyncInFlight: Promise<{ merged: CustomDashboard[]; remappedIds: Map<string, string> } | null> | null = null;
-
-const ZIP_AREA_LABELS: Record<string, string> = SHARED_ZIP_AREA_LABELS;
 
 export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents, buyers, onEdit, onUpdate, onDelete, onMove, onAddDeal }) => {
     const navigate = useNavigate();
@@ -653,197 +651,23 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
     const [vettedBuyersStrategy, setVettedBuyersStrategy] = useState<'new-build' | 'renovation'>('new-build');
 
-    const vettedBuyersByZipData = useMemo(() => {
-        const counts = new Map<string, { count: number; area?: string }>();
-        let matchingBuyerCount = 0;
+    const dispositionMetrics = useMemo(() => computeDispositionMetrics(buyers), [buyers]);
 
-        buyers.forEach((buyer) => {
-            const statusStr = String(buyer.status || '').toLowerCase();
-            if (!statusStr.includes('vetted') || statusStr.includes('deactivated')) {
-                return;
-            }
+    const vettedBuyersByZipData = useMemo(
+        () =>
+            vettedBuyersStrategy === 'new-build'
+                ? dispositionMetrics.vettedBuyersByZip.newBuild
+                : dispositionMetrics.vettedBuyersByZip.renovation,
+        [dispositionMetrics, vettedBuyersStrategy]
+    );
 
-            const strategies = (buyer.buyBox?.propertyTypes || []).map((t) => String(t).trim().toLowerCase());
-            const matchesStrategy =
-                vettedBuyersStrategy === 'new-build'
-                    ? strategies.some((s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction'))
-                    : strategies.some((s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat'));
-
-            if (!matchesStrategy) return;
-            matchingBuyerCount += 1;
-
-            const rawLocations = String(buyer.buyBox?.locations || '').trim();
-            if (!rawLocations) return;
-
-            const seenZipsForBuyer = new Set<string>();
-            rawLocations
-                .split(',')
-                .map((part) => part.trim())
-                .filter(Boolean)
-                .forEach((token) => {
-                    const zipMatch = token.match(/\b(\d{5})\b/);
-                    if (!zipMatch) return;
-                    const zip = zipMatch[1];
-                    if (seenZipsForBuyer.has(zip)) return;
-                    seenZipsForBuyer.add(zip);
-
-                    const inlineArea = token
-                        .replace(/zip(\s*code)?\s*:/i, '')
-                        .replace(zip, '')
-                        .replace(/^[\s\-–—:/()]+|[\s\-–—:/()]+$/g, '')
-                        .trim();
-                    const area = ZIP_AREA_LABELS[zip] || inlineArea || undefined;
-
-                    const existing = counts.get(zip);
-                    if (existing) {
-                        existing.count += 1;
-                        if (!existing.area && area) existing.area = area;
-                    } else {
-                        counts.set(zip, { count: 1, area });
-                    }
-                });
-        });
-
-        const rows = Array.from(counts.entries())
-            .map(([zip, info]) => ({
-                zip,
-                area: info.area,
-                count: info.count,
-            }))
-            .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.zip.localeCompare(b.zip)));
-
-        const maxCount = rows.length > 0 ? rows[0].count : 0;
-        return { rows, maxCount, matchingBuyerCount };
-    }, [buyers, vettedBuyersStrategy]);
-
-    const dispositionBuyerMetrics = useMemo(() => {
-        const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
-        const summarize = (list: Buyer[]) => {
-            const count = list.length;
-            const recentCount = list.filter((b) => {
-                const dateStr = b.dateAdded || b.createdAt;
-                if (!dateStr) return false;
-                const ms = new Date(dateStr).getTime();
-                return !Number.isNaN(ms) && ms >= cutoffMs;
-            }).length;
-            const previousCount = count - recentCount;
-            const growthPct =
-                previousCount > 0
-                    ? Math.round((recentCount / previousCount) * 100)
-                    : count > 0 && recentCount > 0
-                        ? 100
-                        : 0;
-            return { count, growthPct };
-        };
-
-        const getStrategies = (buyer: Buyer): string[] => {
-            const raw = buyer.buyBox?.propertyTypes;
-            const list = Array.isArray(raw)
-                ? raw
-                : typeof raw === 'string'
-                    ? String(raw).split(',')
-                    : [];
-            return list.map((t) => String(t).trim().toLowerCase()).filter(Boolean);
-        };
-
-        const activeBuyers = buyers.filter((b) => !String(b.status || '').toLowerCase().includes('deactivated'));
-        const vettedBuyers = activeBuyers.filter((b) => String(b.status || '').toLowerCase().includes('vetted'));
-        const isNewBuildBuyer = (b: Buyer) =>
-            getStrategies(b).some((s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction'));
-        const isRenoBuyer = (b: Buyer) =>
-            getStrategies(b).some((s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat'));
-        const newBuildBuyers = buyers.filter(isNewBuildBuyer);
-        const renovationBuyers = buyers.filter(isRenoBuyer);
-        const repeatBuyers = activeBuyers.filter((b) => String(b.status || '').toLowerCase().includes('repeat'));
-
-        return {
-            allBuyers: summarize(buyers),
-            vettedBuyers: summarize(vettedBuyers),
-            vettedBuyersNewBuild: summarize(vettedBuyers.filter(isNewBuildBuyer)),
-            vettedBuyersReno: summarize(vettedBuyers.filter(isRenoBuyer)),
-            newBuildBuyers: summarize(newBuildBuyers),
-            newBuildBuyersActive: summarize(activeBuyers.filter(isNewBuildBuyer)),
-            renovationBuyers: summarize(renovationBuyers),
-            renovationBuyersActive: summarize(activeBuyers.filter(isRenoBuyer)),
-            repeatBuyers: summarize(repeatBuyers),
-        };
-    }, [buyers]);
+    const dispositionBuyerMetrics = dispositionMetrics;
 
     const [vettedBuyersCardFilter, setVettedBuyersCardFilter] = useState<'all' | 'new-build' | 'reno'>('all');
     const [newBuildBuyersCardFilter, setNewBuildBuyersCardFilter] = useState<'all' | 'active'>('all');
     const [renovationBuyersCardFilter, setRenovationBuyersCardFilter] = useState<'all' | 'active'>('all');
 
-    const buyerDonutBreakdowns = useMemo(() => {
-        let newBuildCount = 0;
-        let renovationCount = 0;
-        let buyAndHoldCount = 0;
-        let otherCount = 0;
-
-        let newLeadCount = 0;
-        let vettedCount = 0;
-        let repeatCount = 0;
-        let vipCount = 0;
-        let deactivatedCount = 0;
-
-        for (const buyer of buyers) {
-            const rawStrategies = buyer.buyBox?.propertyTypes;
-            const strategyList = (Array.isArray(rawStrategies)
-                ? rawStrategies
-                : typeof rawStrategies === 'string'
-                    ? String(rawStrategies).split(',')
-                    : []
-            )
-                .map((t) => String(t).trim().toLowerCase())
-                .filter(Boolean);
-
-            const hasNewBuild = strategyList.some(
-                (s) => s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction')
-            );
-            const hasRenovation = strategyList.some(
-                (s) => s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat')
-            );
-            const hasBuyAndHold = strategyList.some(
-                (s) =>
-                    s === 'rental' ||
-                    s === 'buy & hold' ||
-                    s === 'buy and hold' ||
-                    s.includes('rental') ||
-                    s.includes('buy & hold') ||
-                    s.includes('buy and hold') ||
-                    s.includes('multi-family') ||
-                    s.includes('multifamily')
-            );
-
-            if (hasNewBuild) newBuildCount += 1;
-            else if (hasRenovation) renovationCount += 1;
-            else if (hasBuyAndHold) buyAndHoldCount += 1;
-            else otherCount += 1;
-
-            const statusLower = String(buyer.status || '').toLowerCase();
-            if (statusLower.includes('deactivated')) deactivatedCount += 1;
-            else if (statusLower.includes('vip')) vipCount += 1;
-            else if (statusLower.includes('repeat')) repeatCount += 1;
-            else if (statusLower.includes('vetted')) vettedCount += 1;
-            else newLeadCount += 1;
-        }
-
-        return {
-            total: buyers.length,
-            strategySegments: [
-                { id: 'new-build', label: 'New Build', count: newBuildCount, color: '#3B82F6' },
-                { id: 'renovation', label: 'Renovation', count: renovationCount, color: '#10B981' },
-                { id: 'buy-and-hold', label: 'Buy & Hold', count: buyAndHoldCount, color: '#F59E0B' },
-                { id: 'other', label: 'Other / Unknown', count: otherCount, color: '#64748B' },
-            ],
-            classificationSegments: [
-                { id: 'new-lead', label: 'New Lead', count: newLeadCount, color: '#94A3B8' },
-                { id: 'vetted-buyer', label: 'Vetted Buyer', count: vettedCount, color: '#3B82F6' },
-                { id: 'repeat-buyer', label: 'Repeat Buyer', count: repeatCount, color: '#10B981' },
-                { id: 'vip-buyer', label: 'VIP Buyer', count: vipCount, color: '#A855F7' },
-                { id: 'deactivated', label: 'Deactivated', count: deactivatedCount, color: '#EF4444' },
-            ],
-        };
-    }, [buyers]);
+    const buyerDonutBreakdowns = dispositionMetrics.donutBreakdowns;
 
     // --- Free-Form Dashboard Layout & Edit Mode State ---
     const [savedDashboards, setSavedDashboards] = useState<CustomDashboard[]>(() => readLocalDashboards());

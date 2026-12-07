@@ -377,7 +377,7 @@ export const DASHBOARD_WIDGET_CATALOG = [
     title: 'Investment Strategy',
     category: 'Charts & Lists',
     groups: ['disposition'],
-    description: 'Donut breakdown of buyers by investment strategy (New Build, Renovation, Buy & Hold, Other / Unknown).',
+    description: 'Donut breakdown of buyers by investment strategy (New Build, Renovation, New Build + Reno, Buy & Hold, Other / Unknown).',
     accentColor: '#3B82F6',
     defaultWidth: 340,
     defaultHeight: 470,
@@ -450,5 +450,209 @@ export function dedupeCustomDashboards(rows) {
     deduped.push(sorted[0]);
   }
   return deduped;
+}
+
+function parseJsonSafe(val, fallback) {
+  if (val == null) return fallback;
+  if (typeof val === 'string') {
+    try { return JSON.parse(val); } catch { return fallback; }
+  }
+  return val;
+}
+
+function getBuyerStrategiesList(buyer) {
+  const buyBox = parseJsonSafe(buyer?.buyBox, {});
+  const raw = buyBox?.propertyTypes;
+  const list = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? String(raw).split(',')
+      : [];
+  return list.map(t => String(t).trim().toLowerCase()).filter(Boolean);
+}
+
+const isNewBuildStrategy = s =>
+  s === 'new build' || s === 'new construction' || s.includes('new build') || s.includes('new construction');
+const isRenovationStrategy = s =>
+  s === 'renovation' || s === 'reno' || s === 'fix & flip' || s === 'flip' || s.includes('renovat');
+const isBuyAndHoldStrategy = s =>
+  s === 'rental' ||
+  s === 'buy & hold' ||
+  s === 'buy and hold' ||
+  s.includes('rental') ||
+  s.includes('buy & hold') ||
+  s.includes('buy and hold') ||
+  s.includes('multi-family') ||
+  s.includes('multifamily');
+
+const isDeactivatedBuyer = buyer => String(buyer?.status || '').toLowerCase().includes('deactivated');
+
+export function deduplicateBuyersById(buyers = []) {
+  const seen = new Set();
+  const unique = [];
+  for (let i = 0; i < (Array.isArray(buyers) ? buyers : []).length; i++) {
+    const b = buyers[i];
+    if (!b || typeof b !== 'object') continue;
+    const key = b.id !== undefined && b.id !== null && String(b.id).trim() !== ''
+      ? `id:${String(b.id).trim()}`
+      : `idx:${i}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(b);
+  }
+  return unique;
+}
+
+export function computeDispositionMetrics(buyers = [], now = new Date()) {
+  const uniqueBuyers = deduplicateBuyersById(buyers);
+  const cutoffMs = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+
+  const summarize = list => {
+    const uniqueList = deduplicateBuyersById(list);
+    const count = uniqueList.length;
+    const recentCount = uniqueList.filter(b => {
+      const dateStr = b.dateAdded || b.createdAt;
+      if (!dateStr) return false;
+      const ms = new Date(dateStr).getTime();
+      return !Number.isNaN(ms) && ms >= cutoffMs;
+    }).length;
+    const previousCount = count - recentCount;
+    const growthPct =
+      previousCount > 0
+        ? Math.round((recentCount / previousCount) * 100)
+        : count > 0 && recentCount > 0
+          ? 100
+          : 0;
+    return { count, growthPct };
+  };
+
+  const activeBuyers = uniqueBuyers.filter(b => !isDeactivatedBuyer(b));
+  const vettedBuyers = activeBuyers.filter(b => String(b.status || '').toLowerCase().includes('vetted'));
+  const isNewBuildBuyer = b => getBuyerStrategiesList(b).some(isNewBuildStrategy);
+  const isRenoBuyer = b => getBuyerStrategiesList(b).some(isRenovationStrategy);
+  const newBuildBuyers = uniqueBuyers.filter(isNewBuildBuyer);
+  const renovationBuyers = uniqueBuyers.filter(isRenoBuyer);
+  const repeatBuyers = activeBuyers.filter(b => String(b.status || '').toLowerCase().includes('repeat'));
+
+  const computeVettedByZip = strategy => {
+    const counts = new Map();
+    let matchingBuyerCount = 0;
+
+    for (const buyer of vettedBuyers) {
+      const strategies = getBuyerStrategiesList(buyer);
+      const matchesStrategy =
+        strategy === 'new-build' ? strategies.some(isNewBuildStrategy) : strategies.some(isRenovationStrategy);
+      if (!matchesStrategy) continue;
+      matchingBuyerCount += 1;
+
+      const buyBox = parseJsonSafe(buyer?.buyBox, {});
+      const rawLocations = String(buyBox?.locations || '').trim();
+      if (!rawLocations) continue;
+
+      const seenZipsForBuyer = new Set();
+      rawLocations
+        .split(',')
+        .map(part => part.trim())
+        .filter(Boolean)
+        .forEach(token => {
+          const zipMatch = token.match(/\b(\d{5})\b/);
+          if (!zipMatch) return;
+          const zip = zipMatch[1];
+          if (seenZipsForBuyer.has(zip)) return;
+          seenZipsForBuyer.add(zip);
+
+          const inlineArea = token
+            .replace(/zip(\s*code)?\s*:/i, '')
+            .replace(zip, '')
+            .replace(/^[\s\-–—:/()]+|[\s\-–—:/()]+$/g, '')
+            .trim();
+          const area = ZIP_AREA_LABELS[zip] || inlineArea || undefined;
+
+          const existing = counts.get(zip);
+          if (existing) {
+            existing.count += 1;
+            if (!existing.area && area) existing.area = area;
+          } else {
+            counts.set(zip, { count: 1, area });
+          }
+        });
+    }
+
+    const rows = Array.from(counts.entries())
+      .map(([zip, info]) => ({ zip, ...(info.area ? { area: info.area } : {}), count: info.count }))
+      .sort((a, b) => (b.count !== a.count ? b.count - a.count : a.zip.localeCompare(b.zip)));
+    const maxCount = rows.length > 0 ? rows[0].count : 0;
+    return { rows, maxCount, matchingBuyerCount };
+  };
+
+  let newBuildOnlyCount = 0;
+  let renovationOnlyCount = 0;
+  let bothStrategiesCount = 0;
+  let buyAndHoldCount = 0;
+  let otherCount = 0;
+
+  let newLeadCount = 0;
+  let vettedCount = 0;
+  let repeatCount = 0;
+  let vipCount = 0;
+  let deactivatedCount = 0;
+
+  for (const buyer of uniqueBuyers) {
+    const strategies = getBuyerStrategiesList(buyer);
+    const hasNewBuild = strategies.some(isNewBuildStrategy);
+    const hasRenovation = strategies.some(isRenovationStrategy);
+    const hasBuyAndHold = strategies.some(isBuyAndHoldStrategy);
+
+    if (hasNewBuild && hasRenovation) bothStrategiesCount += 1;
+    else if (hasNewBuild) newBuildOnlyCount += 1;
+    else if (hasRenovation) renovationOnlyCount += 1;
+    else if (hasBuyAndHold) buyAndHoldCount += 1;
+    else otherCount += 1;
+
+    const statusLower = String(buyer.status || '').toLowerCase();
+    if (statusLower.includes('deactivated')) deactivatedCount += 1;
+    else if (statusLower.includes('vip')) vipCount += 1;
+    else if (statusLower.includes('repeat')) repeatCount += 1;
+    else if (statusLower.includes('vetted')) vettedCount += 1;
+    else newLeadCount += 1;
+  }
+
+  const total = uniqueBuyers.length;
+  const pctFor = count => (total > 0 ? Math.round((count / total) * 100) : 0);
+
+  return {
+    allBuyers: summarize(uniqueBuyers),
+    vettedBuyers: summarize(vettedBuyers),
+    vettedBuyersNewBuild: summarize(vettedBuyers.filter(isNewBuildBuyer)),
+    vettedBuyersReno: summarize(vettedBuyers.filter(isRenoBuyer)),
+    newBuildBuyers: summarize(newBuildBuyers),
+    newBuildBuyersActive: summarize(activeBuyers.filter(isNewBuildBuyer)),
+    renovationBuyers: summarize(renovationBuyers),
+    renovationBuyersActive: summarize(activeBuyers.filter(isRenoBuyer)),
+    repeatBuyers: summarize(repeatBuyers),
+    vettedBuyersByZip: {
+      newBuild: computeVettedByZip('new-build'),
+      renovation: computeVettedByZip('renovation'),
+    },
+    donutBreakdowns: {
+      total,
+      strategySegments: [
+        { id: 'new-build', label: 'New Build', count: newBuildOnlyCount, pct: pctFor(newBuildOnlyCount), color: '#3B82F6' },
+        { id: 'renovation', label: 'Renovation', count: renovationOnlyCount, pct: pctFor(renovationOnlyCount), color: '#10B981' },
+        { id: 'both-strategies', label: 'New Build + Reno', count: bothStrategiesCount, pct: pctFor(bothStrategiesCount), color: '#A855F7' },
+        ...(buyAndHoldCount > 0
+          ? [{ id: 'buy-and-hold', label: 'Buy & Hold', count: buyAndHoldCount, pct: pctFor(buyAndHoldCount), color: '#F59E0B' }]
+          : []),
+        { id: 'other', label: 'Other / Unknown', count: otherCount, pct: pctFor(otherCount), color: '#64748B' },
+      ],
+      classificationSegments: [
+        { id: 'new-lead', label: 'New Lead', count: newLeadCount, pct: pctFor(newLeadCount), color: '#94A3B8' },
+        { id: 'vetted-buyer', label: 'Vetted Buyer', count: vettedCount, pct: pctFor(vettedCount), color: '#3B82F6' },
+        { id: 'repeat-buyer', label: 'Repeat Buyer', count: repeatCount, pct: pctFor(repeatCount), color: '#10B981' },
+        { id: 'vip-buyer', label: 'VIP Buyer', count: vipCount, pct: pctFor(vipCount), color: '#A855F7' },
+        { id: 'deactivated', label: 'Deactivated', count: deactivatedCount, pct: pctFor(deactivatedCount), color: '#EF4444' },
+      ],
+    },
+  };
 }
 
