@@ -46,6 +46,7 @@ import {
     UserX,
     Calendar,
     MessageSquare,
+    PhoneCall,
 } from 'lucide-react';
 
 type MapPropertyListTarget =
@@ -1648,30 +1649,47 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                     prop['Text Message 1 Sent'] === true ||
                                                     prop['Text Message 2 Sent'] === true ||
                                                     prop['Text Message 3 Sent'] === true;
-                                                return ownerName || hasOwnerPhone || hasAnySmsSent ? (
-                                                <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 min-w-0">
+                                                const hasAnyCalled =
+                                                    isFlagTrue(prop['Called Owner Try 1']) ||
+                                                    isFlagTrue(prop['Called Owner Try 2']) ||
+                                                    isFlagTrue(prop['Called Owner Try 3']);
+                                                return ownerName || hasOwnerPhone || hasAnySmsSent || hasAnyCalled ? (
+                                                <div className="flex flex-col gap-1 min-w-0">
                                                     {ownerName && (
-                                                        <>
+                                                        <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 min-w-0">
                                                             <User size={12} className="shrink-0 text-gray-400" />
                                                             <span className="truncate">{ownerName}</span>
-                                                        </>
+                                                        </div>
                                                     )}
-                                                    {hasOwnerPhone && (
-                                                        <span
-                                                            className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-700/80 shrink-0"
-                                                            title="Phone Number Found"
-                                                        >
-                                                            <Phone size={9} />
-                                                        </span>
-                                                    )}
-                                                    {hasAnySmsSent && (
-                                                        <span
-                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/80 text-[9px] font-bold shrink-0"
-                                                            title="Text Message Sent"
-                                                        >
-                                                            <MessageSquare size={9} />
-                                                            <span>SMS Sent</span>
-                                                        </span>
+                                                    {(hasOwnerPhone || hasAnySmsSent || hasAnyCalled) && (
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            {hasOwnerPhone && (
+                                                                <span
+                                                                    className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-700/80 shrink-0"
+                                                                    title="Phone Number Found"
+                                                                >
+                                                                    <Phone size={9} />
+                                                                </span>
+                                                            )}
+                                                            {hasAnySmsSent && (
+                                                                <span
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/80 text-[9px] font-bold shrink-0"
+                                                                    title="Text Message Sent"
+                                                                >
+                                                                    <MessageSquare size={9} />
+                                                                    <span>SMS Sent</span>
+                                                                </span>
+                                                            )}
+                                                            {hasAnyCalled && (
+                                                                <span
+                                                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-transparent text-emerald-600 dark:text-emerald-400 border border-emerald-500 dark:border-emerald-500/80 text-[9px] font-bold shrink-0"
+                                                                    title="Called Owner"
+                                                                >
+                                                                    <PhoneCall size={9} />
+                                                                    <span>Called</span>
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     )}
                                                 </div>
                                                 ) : (

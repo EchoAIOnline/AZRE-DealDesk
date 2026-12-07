@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Home, Wrench, PhoneOutgoing, DollarSign, User, UserPlus, Clock, ArrowRight, Save, X, Activity, Briefcase, Calendar, MapPin, FileText, TrendingUp, AlertTriangle, CheckCircle, Search, Phone, Mail, Send, Copy, Plus, ChevronLeft, ChevronRight, TrendingDown, Loader2, LayoutGrid, Image as ImageIcon, Link as LinkIcon, Users, Pencil, Trash2, ArrowRightLeft, Check, Upload, File as FileIcon, Download, ExternalLink } from 'lucide-react';
 import { api, sendBulkEmailGAS } from '../../services/api';
-import { Deal, Agent, Brokerage, Comparable, User as UserType, Buyer } from '../../types';
+import { Deal, Agent, Brokerage, Comparable, User as UserType, Buyer, BuyerProject } from '../../types';
 import { findBuyersMatchingAddress } from '../../shared/compProjectMatching.mjs';
 import { formatNumberWithCommas, parseNumberFromCurrency, formatPhoneNumber, getLogTimestamp, parseLogTimestamp, formatCurrency, calculateDaysRemaining, serverFunctions, processPhotoUrl, loadGoogleMapsScript } from '../../services/utils';
 import { SenderEmail } from '../../types';
@@ -12,6 +12,7 @@ import { mockOfferTemplates } from '../../services/mockData';
 import { ModalFooter, NavigationArrows, UnsavedChangesModal } from '../Shared/ModalComponents';
 import { useAutoSave, SavedNotification } from '../Shared/AutoSave';
 import { BuyerMatchModal } from './BuyerMatchModal';
+import { AddCompInvestorModal } from './AddCompInvestorModal';
 import { PropertyPhotoGallery } from './PropertyPhotoGallery';
 import { RenovationWorkflowManager } from './RenovationWorkflow';
 import { 
@@ -58,6 +59,7 @@ interface EditDealModalProps {
     onViewBuyer?: (id: string) => void;
     onAddNewBuyer?: (name?: string) => Promise<Buyer | void>;
     onAddInvestorFromComp?: (comp: Comparable, compType: 'renovation' | 'new-construction') => void;
+    onLinkBuyerToProject?: (buyer: Buyer, project: BuyerProject) => Promise<void>;
     
     zIndex?: string; 
     
@@ -492,7 +494,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
     onAgentLookup, onBrokerageLookup, onSelectAgent, onSelectBrokerage,
     agents = [], onUpdateAgent, onAddNewAgent, currentUser,
     onNavigate, hasNext, hasPrevious, onUpdate, buyers, onViewBuyer,
-    onAddNewBuyer, onAddInvestorFromComp,
+    onAddNewBuyer, onAddInvestorFromComp, onLinkBuyerToProject,
     zIndex = 'z-[120]', 
     allDeals = [], onSwitchToDeal
 }) => {
@@ -505,6 +507,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
 
     const [showBuyerMatch, setShowBuyerMatch] = useState(false);
     const [openCompMatchKey, setOpenCompMatchKey] = useState<string | null>(null);
+    const [compInvestorTarget, setCompInvestorTarget] = useState<{ comp: Comparable; compType: 'renovation' | 'new-construction' } | null>(null);
     const [showZillowImport, setShowZillowImport] = useState(false);
     const [zillowUrl, setZillowUrl] = useState("");
     const [zillowLoading, setZillowLoading] = useState(false);
@@ -516,6 +519,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
 
     useEffect(() => {
         setOpenCompMatchKey(null);
+        setCompInvestorTarget(null);
     }, [deal.id]);
 
     const renderCompInvestorCell = (
@@ -597,12 +601,16 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                         e.stopPropagation();
                         setOpenCompMatchKey(null);
                         if (hasAddress) {
-                            onAddInvestorFromComp?.(comp, compType);
+                            if (onLinkBuyerToProject) {
+                                setCompInvestorTarget({ comp, compType });
+                            } else {
+                                onAddInvestorFromComp?.(comp, compType);
+                            }
                         }
                     }}
                     title={
                         hasAddress
-                            ? 'Add a new buyer and attach this comp to their Project Tracker'
+                            ? 'Search existing buyers or add a new buyer for this comp'
                             : 'Enter a comp address first'
                     }
                     className={`w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-semibold border transition-colors whitespace-nowrap truncate ${
@@ -3235,6 +3243,20 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                 onViewBuyer={(id) => {
                     if (onViewBuyer) onViewBuyer(id);
                 }}
+            />
+        )}
+
+        {compInvestorTarget && onLinkBuyerToProject && (
+            <AddCompInvestorModal
+                comp={compInvestorTarget.comp}
+                compType={compInvestorTarget.compType}
+                buyers={buyers}
+                onClose={() => setCompInvestorTarget(null)}
+                onAddNewBuyer={(c, cType) => {
+                    onAddInvestorFromComp?.(c, cType);
+                }}
+                onLinkBuyerToProject={onLinkBuyerToProject}
+                zIndex={zIndex === 'z-[160]' ? 'z-[210]' : 'z-[200]'}
             />
         )}
 

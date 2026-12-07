@@ -43,7 +43,7 @@ import { WebEmbedModal } from './components/Shared/WebEmbedModal';
 import { GeminiChat } from './components/GeminiChat/GeminiChat';
 import { mockAcquisitionsMessages, mockDispositionsMessages } from './services/mockData';
 import { generateId, getLogTimestamp, loadGoogleMapsScript, formatCurrency, formatPhoneNumber, parseNumberFromCurrency, fetchAgentPhotoFromGAMLS, fetchAgentDetailsFromGAMLS, captureStreetViewAsBase64, calculateDaysRemaining, extractDealZip } from './services/utils';
-import { buildProjectFromComparable, doesBuyerProjectTrackerMatchQuery } from './shared/compProjectMatching.mjs';
+import { buildProjectFromComparable, doesBuyerProjectTrackerMatchQuery, getBuyerProjectTrackerList } from './shared/compProjectMatching.mjs';
 import { User as UserType, Deal, Agent, Brokerage, FilterConfig, CalcData, Buyer, BuyBox, Wholesaler, Contact, EmailList } from './types';
 import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
 
@@ -2910,6 +2910,27 @@ export default function App() {
                 setBuyerModalZIndex(dealModalZIndex === 'z-[160]' ? 'z-[180]' : 'z-[140]');
                 setEditingBuyer(newBuyer);
                 setShowAddBuyerModal(true);
+            }}
+            onLinkBuyerToProject={async (targetBuyer, projectEntry) => {
+                const existingProjects = getBuyerProjectTrackerList(targetBuyer);
+                const updatedBuyer: Buyer = {
+                    ...targetBuyer,
+                    projectTracker: [projectEntry, ...existingProjects],
+                };
+                const saved = await api.save(updatedBuyer, 'Buyers');
+                if (!saved) {
+                    throw new Error('Failed to save property to buyer Project Tracker.');
+                }
+                setBuyers(prev => prev.map(b => (b.id === saved.id ? saved : b)));
+                activityLogService.logActivity(
+                    currentUser,
+                    'UPDATE',
+                    'BUYER',
+                    saved.id,
+                    `Linked comp property (${projectEntry.address}) to Project Tracker for ${saved.name || saved.companyName || saved.id}`,
+                    {},
+                    saved.name || saved.companyName
+                );
             }}
             zIndex={dealModalZIndex} 
             allDeals={deals}
