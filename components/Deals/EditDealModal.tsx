@@ -1,8 +1,9 @@
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Home, Wrench, PhoneOutgoing, DollarSign, User, Clock, ArrowRight, Save, X, Activity, Briefcase, Calendar, MapPin, FileText, TrendingUp, AlertTriangle, CheckCircle, Search, Phone, Mail, Send, Copy, Plus, ChevronLeft, ChevronRight, TrendingDown, Loader2, LayoutGrid, Image as ImageIcon, Link as LinkIcon, Users, Pencil, Trash2, ArrowRightLeft, Check, Upload, File as FileIcon, Download, ExternalLink } from 'lucide-react';
+import { Home, Wrench, PhoneOutgoing, DollarSign, User, UserPlus, Clock, ArrowRight, Save, X, Activity, Briefcase, Calendar, MapPin, FileText, TrendingUp, AlertTriangle, CheckCircle, Search, Phone, Mail, Send, Copy, Plus, ChevronLeft, ChevronRight, TrendingDown, Loader2, LayoutGrid, Image as ImageIcon, Link as LinkIcon, Users, Pencil, Trash2, ArrowRightLeft, Check, Upload, File as FileIcon, Download, ExternalLink } from 'lucide-react';
 import { api, sendBulkEmailGAS } from '../../services/api';
 import { Deal, Agent, Brokerage, Comparable, User as UserType, Buyer } from '../../types';
+import { findBuyersMatchingAddress } from '../../shared/compProjectMatching.mjs';
 import { formatNumberWithCommas, parseNumberFromCurrency, formatPhoneNumber, getLogTimestamp, parseLogTimestamp, formatCurrency, calculateDaysRemaining, serverFunctions, processPhotoUrl, loadGoogleMapsScript } from '../../services/utils';
 import { SenderEmail } from '../../types';
 import ReactQuill from 'react-quill-new';
@@ -56,6 +57,7 @@ interface EditDealModalProps {
     buyers: Buyer[];
     onViewBuyer?: (id: string) => void;
     onAddNewBuyer?: (name?: string) => Promise<Buyer | void>;
+    onAddInvestorFromComp?: (comp: Comparable, compType: 'renovation' | 'new-construction') => void;
     
     zIndex?: string; 
     
@@ -490,7 +492,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
     onAgentLookup, onBrokerageLookup, onSelectAgent, onSelectBrokerage,
     agents = [], onUpdateAgent, onAddNewAgent, currentUser,
     onNavigate, hasNext, hasPrevious, onUpdate, buyers, onViewBuyer,
-    onAddNewBuyer,
+    onAddNewBuyer, onAddInvestorFromComp,
     zIndex = 'z-[120]', 
     allDeals = [], onSwitchToDeal
 }) => {
@@ -502,6 +504,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
     const [activeGalleryIndex, setActiveGalleryIndex] = useState<number | null>(null);
 
     const [showBuyerMatch, setShowBuyerMatch] = useState(false);
+    const [openCompMatchKey, setOpenCompMatchKey] = useState<string | null>(null);
     const [showZillowImport, setShowZillowImport] = useState(false);
     const [zillowUrl, setZillowUrl] = useState("");
     const [zillowLoading, setZillowLoading] = useState(false);
@@ -510,6 +513,110 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
 
     const [compsLoading, setCompsLoading] = useState(false);
     const [compsError, setCompsError] = useState("");
+
+    useEffect(() => {
+        setOpenCompMatchKey(null);
+    }, [deal.id]);
+
+    const renderCompInvestorCell = (
+        compKey: string,
+        comp: Comparable,
+        compType: 'renovation' | 'new-construction'
+    ) => {
+        const hasAddress = Boolean(String(comp?.address || '').trim());
+        const compMatches: Array<{ buyer: Buyer }> = hasAddress
+            ? findBuyersMatchingAddress(comp.address, buyers)
+            : [];
+        const isDropdownOpen = openCompMatchKey === compKey;
+
+        if (compMatches.length > 0) {
+            const firstMatch = compMatches[0].buyer;
+            return (
+                <div className="col-span-2 relative">
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            if (compMatches.length === 1) {
+                                setOpenCompMatchKey(null);
+                                onViewBuyer?.(firstMatch.id);
+                            } else {
+                                setOpenCompMatchKey(isDropdownOpen ? null : compKey);
+                            }
+                        }}
+                        title={
+                            compMatches.length === 1
+                                ? `Open matched buyer: ${firstMatch.name || firstMatch.companyName || 'Buyer Profile'}`
+                                : `${compMatches.length} buyers matched in Project Tracker`
+                        }
+                        className="w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition-colors whitespace-nowrap truncate"
+                    >
+                        <CheckCircle size={12} className="shrink-0" />
+                        <span className="truncate">Buyer Match</span>
+                    </button>
+                    {isDropdownOpen && compMatches.length > 1 && (
+                        <div
+                            className="absolute right-0 top-full mt-1 w-56 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-xl z-50 py-1"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400 border-b border-gray-100 dark:border-gray-700">
+                                Matched Buyers ({compMatches.length})
+                            </div>
+                            {compMatches.map(({ buyer: matchedBuyer }) => (
+                                <button
+                                    key={matchedBuyer.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setOpenCompMatchKey(null);
+                                        onViewBuyer?.(matchedBuyer.id);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 text-xs hover:bg-emerald-50 dark:hover:bg-gray-700 transition-colors flex flex-col"
+                                >
+                                    <span className="font-semibold text-gray-900 dark:text-white truncate">
+                                        {matchedBuyer.name || matchedBuyer.companyName || 'Unnamed Buyer'}
+                                    </span>
+                                    {matchedBuyer.companyName && matchedBuyer.name && (
+                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                            {matchedBuyer.companyName}
+                                        </span>
+                                    )}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        return (
+            <div className="col-span-2 relative">
+                <button
+                    type="button"
+                    disabled={!hasAddress}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenCompMatchKey(null);
+                        if (hasAddress) {
+                            onAddInvestorFromComp?.(comp, compType);
+                        }
+                    }}
+                    title={
+                        hasAddress
+                            ? 'Add a new buyer and attach this comp to their Project Tracker'
+                            : 'Enter a comp address first'
+                    }
+                    className={`w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded text-xs font-semibold border transition-colors whitespace-nowrap truncate ${
+                        hasAddress
+                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 cursor-pointer'
+                            : 'bg-gray-100 text-gray-400 dark:bg-gray-800/70 dark:text-gray-500 border-gray-200 dark:border-gray-700 cursor-not-allowed'
+                    }`}
+                >
+                    <UserPlus size={12} className="shrink-0" />
+                    <span className="truncate">Add Investor</span>
+                </button>
+            </div>
+        );
+    };
 
     const handlePullComps = async (targetType: 'renovation' | 'newConstruction' = 'renovation') => {
         if (!deal.address) {
@@ -1648,7 +1755,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                 titleNext="Next Property"
           />
 
-          <div className="bg-white dark:bg-gray-900 w-full max-w-6xl border-x border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden flex flex-col h-full relative" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white dark:bg-gray-900 w-full max-w-6xl border-x border-gray-200 dark:border-gray-700 shadow-2xl overflow-hidden flex flex-col h-full relative" onClick={(e) => { e.stopPropagation(); if (openCompMatchKey) setOpenCompMatchKey(null); }}>
               
               <SavedNotification show={showSavedNotification} error={showErrorNotification} errorMessage={errorMessage} />
               {isSaving && <div className="absolute top-20 right-8 bg-blue-600 text-white px-4 py-2 rounded-lg shadow-xl z-[90] flex items-center gap-2"><Loader2 size={16} className="animate-spin" /> Saving...</div>}
@@ -2246,7 +2353,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                     </button>
                                 </div>
                                 <div className="space-y-3 bg-gray-50 dark:bg-gray-900/50 p-3 rounded border border-gray-200 dark:border-gray-800 mb-4">
-                                    <div className="grid grid-cols-12 gap-2 text-[10px] text-gray-500 uppercase font-bold">
+                                    <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 text-[10px] text-gray-500 uppercase font-bold">
                                             <div className="col-span-1 flex items-center">#</div>
                                             <div className="col-span-3">Address</div>
                                             <div className="col-span-1">Sqft</div>
@@ -2254,13 +2361,14 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                             <div className="col-span-2">Price</div>
                                             <div className="col-span-1">Softener %</div>
                                             <div className="col-span-2">Softener ARV</div>
+                                            <div className="col-span-2">Investor</div>
                                     </div>
                                     {[1, 2, 3].map((num) => { 
                                         const compKey = `renovationComparable${num}` as 'renovationComparable1' | 'renovationComparable2' | 'renovationComparable3'; 
                                         const comp = deal[compKey] || { address: '', saleDate: '', salePrice: 0, sqft: 0, softenerPercent: 0 }; 
                                         const softenerArv = Math.round(getSoftenerArv(comp));
                                         return (
-                                            <div key={num} className="grid grid-cols-12 gap-2 items-center">
+                                            <div key={num} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-center">
                                                 <div className="col-span-1 text-xs text-gray-500 font-bold">Comp {num}</div>
                                                 <div className="col-span-3">
                                                     <input className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs" placeholder="Address" value={comp.address || ''} onChange={(e) => updateComp(compKey, 'address', e.target.value)} onBlur={handleAutoSave} />
@@ -2289,6 +2397,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                                     <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
                                                     <input disabled className="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-700 dark:text-gray-300 text-xs" placeholder="ARV" value={softenerArv ? formatNumberWithCommas(softenerArv) : ''} />
                                                 </div>
+                                                {renderCompInvestorCell(compKey, comp, 'renovation')}
                                             </div>
                                         ); 
                                     })}
@@ -2306,7 +2415,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                     </button>
                                 </div>
                                 <div className="space-y-3 bg-gray-50 dark:bg-gray-900/50 p-3 rounded border border-gray-200 dark:border-gray-800">
-                                    <div className="grid grid-cols-12 gap-2 text-[10px] text-gray-500 uppercase font-bold">
+                                    <div className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 text-[10px] text-gray-500 uppercase font-bold">
                                             <div className="col-span-1 flex items-center">#</div>
                                             <div className="col-span-3">Address</div>
                                             <div className="col-span-1">Sqft</div>
@@ -2314,13 +2423,14 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                             <div className="col-span-2">Price</div>
                                             <div className="col-span-1">Softener %</div>
                                             <div className="col-span-2">Softener ARV</div>
+                                            <div className="col-span-2">Investor</div>
                                     </div>
                                     {[1, 2, 3].map((num) => { 
                                         const compKey = `newConstructionComparable${num}` as 'newConstructionComparable1' | 'newConstructionComparable2' | 'newConstructionComparable3'; 
                                         const comp = deal[compKey] || { address: '', saleDate: '', salePrice: 0, sqft: 0, softenerPercent: 0 }; 
                                         const softenerArv = Math.round(getSoftenerArv(comp));
                                         return (
-                                            <div key={num} className="grid grid-cols-12 gap-2 items-center">
+                                            <div key={num} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-center">
                                                 <div className="col-span-1 text-xs text-gray-500 font-bold">Comp {num}</div>
                                                 <div className="col-span-3">
                                                     <input className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-1.5 text-gray-900 dark:text-white text-xs" placeholder="Address" value={comp.address || ''} onChange={(e) => updateComp(compKey, 'address', e.target.value)} onBlur={handleAutoSave} />
@@ -2349,6 +2459,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                                     <span className="absolute left-2 top-1.5 text-gray-400 text-xs">$</span>
                                                     <input disabled className="w-full bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded p-1.5 pl-5 text-gray-700 dark:text-gray-300 text-xs" placeholder="ARV" value={softenerArv ? formatNumberWithCommas(softenerArv) : ''} />
                                                 </div>
+                                                {renderCompInvestorCell(compKey, comp, 'new-construction')}
                                             </div>
                                         ); 
                                     })}

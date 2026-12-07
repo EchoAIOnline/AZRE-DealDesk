@@ -83,16 +83,16 @@ export const BuyersView: React.FC<BuyersViewProps> = ({
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-gray-500 uppercase">Sort By</label>
                             <select className="w-full text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2" value={buyerSort} onChange={e => setBuyerSort(e.target.value)}>
-                                <option value="Date Added - Newest">Date Added - Newest</option>
-                                <option value="Date Added - Oldest">Date Added - Oldest</option>
                                 <option value="A-Z">A to Z</option>
                                 <option value="Z-A">Z to A</option>
+                                <option value="Date Added - Newest">Date Added - Newest</option>
+                                <option value="Date Added - Oldest">Date Added - Oldest</option>
                                 <option value="Properties Bought">Properties Bought</option>
                                 <option value="Maximum ARV">Maximum ARV</option>
                             </select>
                         </div>
                         <div className="col-span-full flex justify-end">
-                            <button onClick={() => { setFilterConfig({ type: 'All', value: '' }); setBuyerSort('Date Added - Newest'); }} className="text-sm text-red-500 hover:underline">Clear Filters</button>
+                            <button onClick={() => { setFilterConfig({ type: 'All', value: '' }); setBuyerSort('A-Z'); }} className="text-sm text-red-500 hover:underline">Clear Filters</button>
                         </div>
                     </div>
                 } 

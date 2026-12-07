@@ -43,6 +43,7 @@ import { WebEmbedModal } from './components/Shared/WebEmbedModal';
 import { GeminiChat } from './components/GeminiChat/GeminiChat';
 import { mockAcquisitionsMessages, mockDispositionsMessages } from './services/mockData';
 import { generateId, getLogTimestamp, loadGoogleMapsScript, formatCurrency, formatPhoneNumber, parseNumberFromCurrency, fetchAgentPhotoFromGAMLS, fetchAgentDetailsFromGAMLS, captureStreetViewAsBase64, calculateDaysRemaining, extractDealZip } from './services/utils';
+import { buildProjectFromComparable } from './shared/compProjectMatching.mjs';
 import { User as UserType, Deal, Agent, Brokerage, FilterConfig, CalcData, Buyer, BuyBox, Wholesaler, Contact, EmailList } from './types';
 import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
 
@@ -72,6 +73,7 @@ export default function App() {
   // Dynamic Z-Index States for Stack Management
   const [dealModalZIndex, setDealModalZIndex] = useState('z-[120]');
   const [agentModalZIndex, setAgentModalZIndex] = useState('z-[140]');
+  const [buyerModalZIndex, setBuyerModalZIndex] = useState('z-[140]');
 
   // Notification State
   const [moveNotification, setMoveNotification] = useState<{message: string, show: boolean}>({message: '', show: false});
@@ -261,7 +263,7 @@ export default function App() {
   });
   useEffect(() => localStorage.setItem('azre-pipeline-sort', pipelineSort), [pipelineSort]);
   const [agentSort, setAgentSort] = useState('A-Z');
-  const [buyerSort, setBuyerSort] = useState('Date Added - Newest');
+  const [buyerSort, setBuyerSort] = useState('A-Z');
   const [wholesalerSort, setWholesalerSort] = useState('A-Z');
   const [showFilterMenu, setShowFilterMenu] = useState(false);
   const [filterConfig, setFilterConfig] = useState<FilterConfig>(() => {
@@ -455,6 +457,13 @@ export default function App() {
                 if (!buyerObj.buyBox.latestYearBuilt) buyerObj.buyBox.latestYearBuilt = 0;
                 return buyerObj;
             });
+            cleanBuyers.sort((a: any, b: any) =>
+                String(a.name || a.companyName || '').trim().localeCompare(
+                    String(b.name || b.companyName || '').trim(),
+                    undefined,
+                    { sensitivity: 'base' }
+                )
+            );
             setBuyers(cleanBuyers);
         }
         const campaignsData = await api.load('Campaigns');
@@ -863,6 +872,7 @@ export default function App() {
           socialMedia: '',
           socialMediaLinks: []
       };
+      setBuyerModalZIndex('z-[140]');
       setEditingBuyer(newBuyer);
       setShowAddBuyerModal(true);
   };
@@ -1389,8 +1399,8 @@ export default function App() {
           filtered = filtered.filter(b => (b.buyBox?.locations || '').toLowerCase().includes(query));
       }
       return filtered.sort((a, b) => {
-          if (buyerSort === 'A-Z') return (a.name || a.companyName || '').localeCompare(b.name || b.companyName || '');
-          if (buyerSort === 'Z-A') return (b.name || b.companyName || '').localeCompare(a.name || a.companyName || '');
+          if (buyerSort === 'A-Z') return String(a.name || a.companyName || '').trim().localeCompare(String(b.name || b.companyName || '').trim(), undefined, { sensitivity: 'base' });
+          if (buyerSort === 'Z-A') return String(b.name || b.companyName || '').trim().localeCompare(String(a.name || a.companyName || '').trim(), undefined, { sensitivity: 'base' });
           if (buyerSort === 'Properties Bought') return (b.propertiesBought || 0) - (a.propertiesBought || 0);
           if (buyerSort === 'Maximum ARV') return (Number(b.buyBox?.maxArv) || 0) - (Number(a.buyBox?.maxArv) || 0);
           const getDate = (item: any) => {
@@ -2740,7 +2750,7 @@ export default function App() {
 
       {showAddWholesalerModal && editingWholesaler && (<EditWholesalerModal wholesaler={editingWholesaler} onClose={() => { setShowAddWholesalerModal(false); setEditingWholesaler(null); }} onSave={handleSaveWholesaler} onDelete={handleDeleteWholesaler} currentUser={currentUser} deals={deals} onOpenDeal={(d) => { setDealModalZIndex('z-[160]'); setEditingDeal(d); }} onNavigate={handleWholesalerNavigate} hasNext={sortedWholesalers.indexOf(editingWholesaler) < sortedWholesalers.length - 1} hasPrevious={sortedWholesalers.indexOf(editingWholesaler) > 0} onMoveToAgent={() => handleMoveWholesalerToAgent(editingWholesaler)} onMoveToBuyer={() => handleMoveWholesalerToBuyer(editingWholesaler)} />)}
       {/* FIXED: currentUser prop added to ensure activity log name correctly renders */}
-      {showAddBuyerModal && editingBuyer && (<EditBuyerModal buyer={editingBuyer} onClose={() => { setShowAddBuyerModal(false); setEditingBuyer(null); }} onSave={handleSaveBuyer} onDelete={handleDeleteBuyer} currentUser={currentUser} deals={deals} onOpenDeal={(d) => { setDealModalZIndex('z-[160]'); setEditingDeal(d); }} onNavigate={handleBuyerNavigate} hasNext={sortedBuyers.indexOf(editingBuyer) < sortedBuyers.length - 1} hasPrevious={sortedBuyers.indexOf(editingBuyer) > 0} allBuyers={buyers} onSwitchToBuyer={(b) => setEditingBuyer(b)} onMoveToAgent={() => handleMoveBuyerToAgent(editingBuyer)} onMoveToWholesaler={() => handleMoveBuyerToWholesaler(editingBuyer)} zIndex="z-[140]" />)}
+      {showAddBuyerModal && editingBuyer && (<EditBuyerModal buyer={editingBuyer} onClose={() => { setShowAddBuyerModal(false); setEditingBuyer(null); setBuyerModalZIndex('z-[140]'); }} onSave={handleSaveBuyer} onDelete={handleDeleteBuyer} currentUser={currentUser} deals={deals} onOpenDeal={(d) => { setDealModalZIndex('z-[160]'); setEditingDeal(d); }} onNavigate={handleBuyerNavigate} hasNext={sortedBuyers.indexOf(editingBuyer) < sortedBuyers.length - 1} hasPrevious={sortedBuyers.indexOf(editingBuyer) > 0} allBuyers={buyers} onSwitchToBuyer={(b) => setEditingBuyer(b)} onMoveToAgent={() => handleMoveBuyerToAgent(editingBuyer)} onMoveToWholesaler={() => handleMoveBuyerToWholesaler(editingBuyer)} zIndex={buyerModalZIndex} />)}
       {showSettings && currentUser && (<SettingsModal onClose={() => setShowSettings(false)} user={currentUser} onUpdateUser={handleUpdateUserProfile} onLogout={handleLogout} onOpenImportDeals={() => { setShowSettings(false); document.getElementById('import-deals')?.click(); }} onOpenImportBuyers={() => { setShowSettings(false); document.getElementById('import-buyers')?.click(); }} onOpenImportAgents={() => { setShowSettings(false); document.getElementById('import-agents')?.click(); }} onOpenImportWholesalers={() => { setShowSettings(false); document.getElementById('import-wholesalers')?.click(); }} theme={theme} setTheme={setTheme} isSidebarCollapsed={isSidebarCollapsed} setSidebarCollapsed={setSidebarCollapsed} agentsCount={agents.length} buyersCount={buyers.length} wholesalersCount={wholesalers.length} onSyncAgentPhotos={handleSyncAgentPhotos} isSyncingPhotos={isSyncingPhotos} onSyncAgentDetails={handleSyncAgentDetails} isSyncingDetails={isSyncingDetails} />)}
       
       <input type="file" id="import-deals" className="hidden" accept=".xlsx, .xls, .csv" onChange={handleFileUpload} />
@@ -2790,7 +2800,11 @@ export default function App() {
             buyers={buyers}
             onViewBuyer={(id) => {
                 const b = buyers.find(buyer => buyer.id === id);
-                if(b) { setEditingBuyer(b); setShowAddBuyerModal(true); }
+                if(b) {
+                    setBuyerModalZIndex(dealModalZIndex === 'z-[160]' ? 'z-[180]' : 'z-[140]');
+                    setEditingBuyer(b);
+                    setShowAddBuyerModal(true);
+                }
             }}
             zIndex={dealModalZIndex}
             allDeals={deals}
@@ -2834,7 +2848,11 @@ export default function App() {
             buyers={buyers} 
             onViewBuyer={(id) => { 
                 const b = buyers.find(buyer => buyer.id === id); 
-                if(b) { setEditingBuyer(b); setShowAddBuyerModal(true); } 
+                if(b) {
+                    setBuyerModalZIndex(dealModalZIndex === 'z-[160]' ? 'z-[180]' : 'z-[140]');
+                    setEditingBuyer(b);
+                    setShowAddBuyerModal(true);
+                }
             }} 
             onAddNewBuyer={async (name) => {
                 const newBuyer: Buyer = { 
@@ -2860,6 +2878,32 @@ export default function App() {
                     });
                     return saved;
                 }
+            }}
+            onAddInvestorFromComp={(comp, compType) => {
+                const projectEntry = buildProjectFromComparable(comp);
+                const compLabel = compType === 'new-construction' ? 'New Construction Comp' : 'Renovation Comp';
+                const newBuyer: Buyer = {
+                    id: generateId(),
+                    createdAt: new Date().toISOString(),
+                    dateAdded: new Date().toISOString(),
+                    name: '',
+                    companyName: '',
+                    phone: '',
+                    email: '',
+                    status: 'New Lead',
+                    subscriptionStatus: 'Subscribed',
+                    propertiesBought: 0,
+                    buyBox: { locations: '', minPrice: 0, maxPrice: 0, minArv: 0, maxArv: 0, maxRenoBudget: 0, earliestYearBuilt: 0, latestYearBuilt: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: '' },
+                    notes: [`${getLogTimestamp()}: Created from ${compLabel} (${comp.address})`],
+                    about: '',
+                    website: '',
+                    socialMedia: '',
+                    socialMediaLinks: [],
+                    projectTracker: projectEntry ? [projectEntry] : [],
+                };
+                setBuyerModalZIndex(dealModalZIndex === 'z-[160]' ? 'z-[180]' : 'z-[140]');
+                setEditingBuyer(newBuyer);
+                setShowAddBuyerModal(true);
             }}
             zIndex={dealModalZIndex} 
             allDeals={deals}

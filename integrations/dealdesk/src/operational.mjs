@@ -501,7 +501,7 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
       const column = searchQueryColumn[table] || 'name';
       cur = cur.ilike(column, `%${args.query.replace(/[\\%_]/g, '\\$&')}%`);
     }
-    cur = cur.order('id', { ascending: true });
+    cur = cur.order(table === 'Buyers' ? 'name' : 'id', { ascending: true });
     return withRange ? cur.range(args.offset, args.offset + args.limit) : cur.limit(1000);
   };
 

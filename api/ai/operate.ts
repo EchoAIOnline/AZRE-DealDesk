@@ -278,7 +278,7 @@ export default async function handler(req: any, res: any) {
             buildQuery: () => {
               let q = supabase.from(table).select("*");
               if (id !== undefined) q = q.eq("id", id);
-              return q.order("id", { ascending: true });
+              return q.order(table === "Buyers" ? "name" : "id", { ascending: true });
             },
             filters: combinedFilters,
             offset: table === "CustomDashboards" && id === undefined ? 0 : offset,
@@ -302,6 +302,9 @@ export default async function handler(req: any, res: any) {
           for (const [k, v] of Object.entries(body.filters)) {
             if (v !== undefined) query = query.eq(k, v);
           }
+        }
+        if (table === "Buyers") {
+          query = query.order("name", { ascending: true });
         }
         if (typeof body.limit === "number" && body.limit > 0 && !(table === "CustomDashboards" && id === undefined)) {
           const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;

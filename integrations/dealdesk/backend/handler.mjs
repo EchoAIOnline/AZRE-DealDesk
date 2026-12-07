@@ -482,7 +482,7 @@ export async function executeOperation(db, input, config) {
           const column = searchQueryColumn[table] || 'name';
           q = q.ilike(column, `%${req.query.replace(/[\\%_]/g, '\\$&')}%`);
         }
-        return q.order('id', { ascending: true });
+        return q.order(table === 'Buyers' ? 'name' : 'id', { ascending: true });
       },
       filters: req.filters || {},
       offset: req.offset,
