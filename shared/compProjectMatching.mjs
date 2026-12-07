@@ -8,11 +8,30 @@ const STREET_EXPANSIONS = [
   [/\bct\b/g, 'court'],
   [/\bcir\b/g, 'circle'],
   [/\bpl\b/g, 'place'],
-  [/\bter\b/g, 'terrace'],
-  [/\bpkwy\b/g, 'parkway'],
+  [/\bterr?\b/g, 'terrace'],
+  [/\bpkwy\b|\bpkw\b|\bpky\b/g, 'parkway'],
   [/\bhwy\b/g, 'highway'],
-  [/\bste\b/g, 'suite'],
-  [/\bapt\b/g, 'apartment'],
+  [/\bwy\b/g, 'way'],
+  [/\btrl\b/g, 'trail'],
+  [/\bxing\b/g, 'crossing'],
+  [/\bsq\b/g, 'square'],
+  [/\bpt\b/g, 'point'],
+  [/\bcv\b/g, 'cove'],
+  [/\brdg\b/g, 'ridge'],
+  [/\bvw\b/g, 'view'],
+  [/\bgrv\b/g, 'grove'],
+  [/\blp\b/g, 'loop'],
+  [/\bholw\b/g, 'hollow'],
+  [/\bmdw\b/g, 'meadow'],
+  [/\bcrk\b/g, 'creek'],
+  [/\bplz\b/g, 'plaza'],
+  [/\baly\b/g, 'alley'],
+  [/\btrce\b/g, 'trace'],
+  [/\b(?:ste|suite|apt|apartment|unit)\b/g, 'unit'],
+  [/\bn\s+e\b/g, 'ne'],
+  [/\bn\s+w\b/g, 'nw'],
+  [/\bs\s+e\b/g, 'se'],
+  [/\bs\s+w\b/g, 'sw'],
   [/\bn\b/g, 'north'],
   [/\bs\b/g, 'south'],
   [/\be\b/g, 'east'],
@@ -22,6 +41,13 @@ const STREET_EXPANSIONS = [
   [/\bse\b/g, 'southeast'],
   [/\bsw\b/g, 'southwest'],
 ];
+
+const STREET_SUFFIX_WORDS = new Set([
+  'drive', 'street', 'road', 'avenue', 'lane', 'boulevard', 'court', 'circle',
+  'place', 'terrace', 'parkway', 'highway', 'way', 'trail', 'crossing', 'square',
+  'point', 'cove', 'ridge', 'view', 'grove', 'loop', 'hollow', 'meadow',
+  'creek', 'plaza', 'alley', 'trace',
+]);
 
 function expandAddressTokens(str) {
   let out = String(str || '')
@@ -33,12 +59,28 @@ function expandAddressTokens(str) {
   for (const [regex, replacement] of STREET_EXPANSIONS) {
     out = out.replace(regex, replacement);
   }
-  return out.replace(/\s+/g, ' ').trim();
+  return out
+    .replace(/\bunit(?:\s+unit)+\b/g, 'unit')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function normalizePropertyAddress(address) {
   if (!address) return '';
-  return expandAddressTokens(String(address).replace(/,/g, ' '));
+  return expandAddressTokens(String(address).replace(/,/g, ' '))
+    .replace(/\b(?:united states|usa)\b$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanAddressRest(segments) {
+  return segments
+    .join(' ')
+    .replace(/\b\d{5}(?:-\d{4})?\b/g, '')
+    .replace(/\bgeorgia\b/g, 'ga')
+    .replace(/\b(?:united states|usa|us)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function extractAddressParts(address) {
@@ -55,21 +97,24 @@ function extractAddressParts(address) {
   let street = commaSegments[0] || '';
   let restSegments = commaSegments.slice(1);
 
-  if (restSegments.length > 0 && /^(apartment|suite|unit|lot|bldg|building)\b/.test(restSegments[0])) {
+  while (
+    restSegments.length > 0 &&
+    (/^(unit|lot|bldg|building)\b/.test(restSegments[0]) ||
+      /^(north|south|east|west|northeast|northwest|southeast|southwest)$/.test(restSegments[0]))
+  ) {
     street = `${street} ${restSegments[0]}`.trim();
     restSegments = restSegments.slice(1);
   }
 
-  const rest = restSegments
-    .join(' ')
+  const rest = cleanAddressRest(restSegments);
+
+  // Strip trailing zip/country from street if someone wrote "123 Main St 30318" without comma
+  const streetNoZip = street
+    .replace(/\b(?:united states|usa)\b$/g, '')
     .replace(/\b\d{5}(?:-\d{4})?\b/g, '')
-    .replace(/\bgeorgia\b/g, 'ga')
     .replace(/\s+/g, ' ')
     .trim();
-
-  // Strip trailing zip from street if someone wrote "123 Main St 30318" without comma
-  const streetNoZip = street.replace(/\b\d{5}(?:-\d{4})?\b/g, '').replace(/\s+/g, ' ').trim();
-  const hasStreetNumber = /^\d+\s+\S+/.test(streetNoZip);
+  const hasStreetNumber = /^\d+[a-z0-9-]*\s+\S+/.test(streetNoZip);
 
   return {
     full,
@@ -79,6 +124,12 @@ function extractAddressParts(address) {
     hasStreetNumber,
     hasComma: commaSegments.length > 1,
   };
+}
+
+function isRestCompatible(restA, restB) {
+  if (!restA || !restB) return true;
+  if (restA === restB) return true;
+  return restA.includes(restB) || restB.includes(restA);
 }
 
 export function doPropertyAddressesMatch(addressA, addressB) {
@@ -93,29 +144,33 @@ export function doPropertyAddressesMatch(addressA, addressB) {
 
   if (a.zip && b.zip && a.zip !== b.zip) return false;
 
-  let streetMatches = a.street === b.street;
-  if (!streetMatches) {
-    // Handle case where one address omitted commas ("123 Main St Atlanta GA 30318" vs "123 Main St, Atlanta, GA 30318")
-    if (!a.hasComma && b.hasComma && a.full.startsWith(`${b.street} `)) {
-      streetMatches = true;
-    } else if (!b.hasComma && a.hasComma && b.full.startsWith(`${a.street} `)) {
-      streetMatches = true;
-    }
+  if (a.street === b.street) {
+    return isRestCompatible(a.rest, b.rest);
   }
-  if (!streetMatches) return false;
 
-  if (a.rest && b.rest && a.rest !== b.rest) {
-    // Allow "atlanta ga" vs "atlanta"
-    if (!a.rest.includes(b.rest) && !b.rest.includes(a.rest)) {
+  const checkPrefixMatch = (longer, shorter) => {
+    if (!longer.full.startsWith(`${shorter.street} `)) return false;
+    const tail = longer.full.slice(shorter.street.length).trim();
+    if (!tail) return false;
+    const firstTailWord = tail.split(/\s+/)[0] || '';
+    // Avoid matching a partial street without its suffix (e.g., "100 Main" vs "100 Main St")
+    // or matching a bare street to a specific unit/lot when the other omits the unit
+    if (STREET_SUFFIX_WORDS.has(firstTailWord)) return false;
+    if (/^(unit|lot|bldg|building|north|south|east|west|northeast|northwest|southeast|southwest)\b/.test(firstTailWord)) {
       return false;
     }
+    const tailRest = cleanAddressRest([tail]);
+    return isRestCompatible(tailRest, shorter.rest);
+  };
+
+  if (checkPrefixMatch(a, b) || checkPrefixMatch(b, a)) {
+    return true;
   }
 
-  return true;
+  return false;
 }
 
-export function getBuyerProjectTrackerList(buyer) {
-  const raw = buyer?.projectTracker ?? buyer?.['Project Tracker'];
+function parseProjectTrackerRaw(raw) {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === 'string') {
     try {
@@ -126,6 +181,13 @@ export function getBuyerProjectTrackerList(buyer) {
     }
   }
   return [];
+}
+
+export function getBuyerProjectTrackerList(buyer) {
+  const primary = parseProjectTrackerRaw(buyer?.projectTracker);
+  if (primary.length > 0) return primary;
+  const legacy = parseProjectTrackerRaw(buyer?.['Project Tracker']);
+  return legacy;
 }
 
 export function findBuyersMatchingAddress(address, buyers) {
@@ -151,6 +213,12 @@ export function findBuyersMatchingAddress(address, buyers) {
 
     matches.push({ buyer, matchedProjects });
   }
+
+  matches.sort((a, b) => {
+    const aDeactivated = String(a.buyer?.status || '').toLowerCase().includes('deactivated') ? 1 : 0;
+    const bDeactivated = String(b.buyer?.status || '').toLowerCase().includes('deactivated') ? 1 : 0;
+    return aDeactivated - bDeactivated;
+  });
 
   return matches;
 }
@@ -196,12 +264,16 @@ export function formatProjectSoldDate(dateStr) {
   return trimmed;
 }
 
+/**
+ * @param {any} comp
+ * @returns {{ id: string; status: 'Pre-Construction' | 'Active Listing' | 'Sold Property'; address: string; boughtFor: number; soldFor: number; soldDate: string; createdAt: string } | null}
+ */
 export function buildProjectFromComparable(comp) {
   const address = String(comp?.address || '').trim();
   if (!address) return null;
   return {
     id: `proj_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    status: 'Sold Property',
+    status: /** @type {'Sold Property'} */ ('Sold Property'),
     address,
     boughtFor: 0,
     soldFor: Number(comp?.salePrice) || 0,
@@ -243,3 +315,62 @@ export function findCompBuyerMatchesForDeal(deal, buyers) {
     };
   });
 }
+
+/**
+ * @param {any} project
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function doesProjectMatchQuery(project, query) {
+  const rawQuery = String(query || '').trim();
+  if (!rawQuery) return true;
+  if (!project || typeof project !== 'object') return false;
+
+  const formattedSoldDate = formatProjectSoldDate(project.soldDate);
+  const rawHaystack = [
+    project.address,
+    project.status,
+    project.yearBuild,
+    project.soldDate,
+    formattedSoldDate,
+    project.boughtFor,
+    project.soldFor,
+  ]
+    .filter(v => v !== undefined && v !== null && String(v).trim() !== '')
+    .join(' ')
+    .toLowerCase();
+
+  const cleanHaystack = rawHaystack.replace(/[$,]/g, '');
+  const normalizedAddress = normalizePropertyAddress(project.address || '');
+
+  const words = rawQuery
+    .toLowerCase()
+    .replace(/,/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (words.length === 0) return true;
+
+  return words.every(word => {
+    const cleanWord = word.replace(/[$,.]/g, '');
+    const normalizedWord = normalizePropertyAddress(word);
+    if (rawHaystack.includes(word)) return true;
+    if (cleanWord && cleanHaystack.includes(cleanWord)) return true;
+    if (normalizedWord && normalizedAddress.includes(normalizedWord)) return true;
+    return false;
+  });
+}
+
+/**
+ * @param {any} buyer
+ * @param {string} query
+ * @returns {boolean}
+ */
+export function doesBuyerProjectTrackerMatchQuery(buyer, query) {
+  const rawQuery = String(query || '').trim();
+  if (!rawQuery) return true;
+  const projects = getBuyerProjectTrackerList(buyer);
+  if (projects.length === 0) return false;
+  return projects.some(project => doesProjectMatchQuery(project, rawQuery));
+}
+

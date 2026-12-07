@@ -689,7 +689,11 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                     }
                 }
 
-                setDeal(prev => ({ ...prev, ...updates }));
+                setDeal(prev => {
+                    const next = { ...prev, ...updates };
+                    dealRef.current = next;
+                    return next;
+                });
                 triggerSave();
             } else {
                 setCompsError("No comps data returned from Zillow scraper.");
@@ -745,7 +749,12 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                 if (arvs.length > 0) {
                     updates.renovationARV = Math.round(arvs.reduce((a: number, b: number) => a + b, 0) / arvs.length);
                 }
-                setDeal(prev => ({ ...prev, ...updates }));
+                setDeal(prev => {
+                    const next = { ...prev, ...updates };
+                    dealRef.current = next;
+                    return next;
+                });
+                triggerSave();
             } else {
                 setCompsError("No comparable properties found matching criteria via Gemini.");
             }
@@ -867,7 +876,11 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                     }
                 }
 
-                setDeal(prev => ({ ...prev, ...updates }));
+                setDeal(prev => {
+                    const next = { ...prev, ...updates };
+                    dealRef.current = next;
+                    return next;
+                });
                 triggerSave();
                 setShowZillowImport(false);
                 setZillowUrl("");
@@ -1424,8 +1437,21 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
         return price - (price * (percent / 100));
     };
 
+    const parseComparable = (raw: any): Comparable => {
+        if (typeof raw === 'string') {
+            try {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') return parsed;
+            } catch {
+                // fall through to default empty comp
+            }
+        }
+        if (raw && typeof raw === 'object') return raw;
+        return { address: '', saleDate: '', salePrice: 0, sqft: 0, softenerPercent: 0 };
+    };
+
     const updateComp = (key: 'renovationComparable1' | 'renovationComparable2' | 'renovationComparable3' | 'newConstructionComparable1' | 'newConstructionComparable2' | 'newConstructionComparable3', field: keyof Comparable, value: any) => {
-        const currentComp = deal[key] || { address: '', saleDate: '', salePrice: 0 };
+        const currentComp = parseComparable(deal[key]);
         const updatedComp = { ...currentComp, [field]: value };
         
         const isNewConstruction = key.includes('newConstruction');
@@ -2365,7 +2391,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                     </div>
                                     {[1, 2, 3].map((num) => { 
                                         const compKey = `renovationComparable${num}` as 'renovationComparable1' | 'renovationComparable2' | 'renovationComparable3'; 
-                                        const comp = deal[compKey] || { address: '', saleDate: '', salePrice: 0, sqft: 0, softenerPercent: 0 }; 
+                                        const comp = parseComparable(deal[compKey]); 
                                         const softenerArv = Math.round(getSoftenerArv(comp));
                                         return (
                                             <div key={num} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-center">
@@ -2427,7 +2453,7 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                                     </div>
                                     {[1, 2, 3].map((num) => { 
                                         const compKey = `newConstructionComparable${num}` as 'newConstructionComparable1' | 'newConstructionComparable2' | 'newConstructionComparable3'; 
-                                        const comp = deal[compKey] || { address: '', saleDate: '', salePrice: 0, sqft: 0, softenerPercent: 0 }; 
+                                        const comp = parseComparable(deal[compKey]); 
                                         const softenerArv = Math.round(getSoftenerArv(comp));
                                         return (
                                             <div key={num} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-center">

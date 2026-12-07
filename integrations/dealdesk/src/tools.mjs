@@ -49,10 +49,13 @@ for (const [singular, plural, table] of [
   );
   define(
     `search_${plural}`,
-    `Search ${plural} in the configured DealDesk organization. query searches ${table === 'Deals' || table === 'JVDeals' ? 'address' : table === 'PluginTasks' ? 'title' : 'name'}; filters are exact matches. Follow next_offset for more pages.`,
+    `Search ${plural} in the configured DealDesk organization. query searches ${table === 'Deals' || table === 'JVDeals' ? 'address' : table === 'PluginTasks' ? 'title' : 'name'}; filters are exact matches.${table === 'Buyers' ? ' project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate.' : ''} Follow next_offset for more pages.`,
     z.object({
       query: z.string().max(200).optional(),
       filters: z.object(filterShape).strict().optional(),
+      ...(table === 'Buyers'
+        ? { project_tracker_query: z.string().trim().min(1).max(200).optional().describe('Filter buyers whose Project Tracker entries match an address, status, year, or sold date.') }
+        : {}),
       offset: z.number().int().min(0).max(100000).default(0),
       limit: z.number().int().min(1).max(100).default(25),
       include_archived: z.boolean().default(false),
@@ -187,6 +190,21 @@ define(
       .sort((a, b) => Number(b.eligible) - Number(a.eligible) || b.score - a.score);
     return { deal_id: args.deal_id, candidates, next_offset: buyers.next_offset, scope: 'This page only. Combine every page before claiming a complete ranking.' };
   },
+);
+
+define(
+  'match_comp_investors',
+  'Check whether a deal’s Renovation Comps and New Construction Comps (or a given comp property address) match any buyer’s Project Tracker, returning Buyer Match vs Add Investor status and matched buyers.',
+  z.object({
+    deal_id: id.optional(),
+    address: z.string().trim().min(1).max(500).optional(),
+  }).strict().refine(v => Boolean(v.deal_id || v.address), { message: 'Provide deal_id or address.' }),
+  false,
+  (args, client) => client.operate({
+    action: 'match_comp_investors',
+    ...(args.deal_id ? { deal_id: args.deal_id } : {}),
+    ...(args.address ? { address: args.address } : {}),
+  }),
 );
 
 // Off-Market Scouter tools
@@ -412,6 +430,7 @@ export const coreReadToolNames = new Set([
   'search_agents', 'get_agent',
   'search_tasks',
   'match_buyers',
+  'match_comp_investors',
 ]);
 
 export const tools = definitions;

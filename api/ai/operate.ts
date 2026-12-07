@@ -6,6 +6,7 @@ import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations
 import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { dedupeCustomDashboards } from "../../shared/dashboardWidgetCatalog.mjs";
+import { findBuyersMatchingAddress, findCompBuyerMatchesForDeal, doesBuyerProjectTrackerMatchQuery } from "../../shared/compProjectMatching.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
@@ -181,6 +182,73 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ success: true, data });
     }
 
+    if (action === "match_comp_investors") {
+      const params = payload && typeof payload === "object" ? payload : body;
+      const targetDealId = body.deal_id ?? params.deal_id ?? id;
+      const rawAddr = params.address ?? body.address;
+      const targetAddress = typeof rawAddr === "string" ? rawAddr.trim() : "";
+      if (!targetDealId && !targetAddress) {
+        return res.status(400).json({ error: "Missing deal_id or address for match_comp_investors" });
+      }
+
+      const buyers: any[] = [];
+      const pageSize = 1000;
+      for (let offset = 0; buyers.length < 10000; offset += pageSize) {
+        const { data: batch, error: bErr } = await supabase
+          .from("Buyers")
+          .select("*")
+          .eq("organization_id", org)
+          .is("pluginArchivedAt", null)
+          .order("name", { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (bErr) return res.status(400).json({ error: bErr.message });
+        const rows = Array.isArray(batch) ? batch : [];
+        buyers.push(...rows.map(r => sanitizeRow("Buyers", r)));
+        if (rows.length < pageSize) break;
+      }
+
+      if (targetDealId) {
+        const { data: dealRows, error: dErr } = await supabase
+          .from("Deals")
+          .select("*")
+          .eq("organization_id", org)
+          .eq("id", targetDealId)
+          .is("pluginArchivedAt", null);
+        if (dErr) return res.status(400).json({ error: dErr.message });
+        if (!dealRows?.length) return res.status(404).json({ error: "Deal not found" });
+        const dealRecord = dealRows[0];
+        const comps = findCompBuyerMatchesForDeal(dealRecord, buyers);
+        const matchedCount = comps.filter(c => c.status === "Buyer Match").length;
+        const unmatchedCount = comps.filter(c => c.address && c.status === "Add Investor").length;
+        return res.status(200).json({
+          success: true,
+          data: {
+            deal_id: dealRecord.id,
+            address: dealRecord.address || "",
+            matchedCount,
+            unmatchedCount,
+            comps,
+          },
+        });
+      }
+
+      const matches = findBuyersMatchingAddress(targetAddress, buyers);
+      return res.status(200).json({
+        success: true,
+        data: {
+          address: targetAddress,
+          status: matches.length > 0 ? "Buyer Match" : "Add Investor",
+          matchedBuyers: matches.map(({ buyer, matchedProjects }) => ({
+            buyerId: buyer.id,
+            name: buyer.name || "",
+            companyName: buyer.companyName || "",
+            status: buyer.status || "",
+            matchedProjects,
+          })),
+        },
+      });
+    }
+
     if (action === "move_deal") {
       const targetPipeline = body.target_pipeline || payload?.target_pipeline;
       if (!id || !["mls", "off-market", "azre-queue", "dfd"].includes(targetPipeline)) {
@@ -265,12 +333,19 @@ export default async function handler(req: any, res: any) {
 
     switch (action) {
       case "read": {
+        const rawFilters = body.filters && typeof body.filters === "object" ? { ...body.filters } : {};
+        const filterTrackerQuery = rawFilters.project_tracker_query ?? rawFilters.projectTracker;
+        if (rawFilters.project_tracker_query !== undefined) delete rawFilters.project_tracker_query;
+        if (rawFilters.projectTracker !== undefined) delete rawFilters.projectTracker;
+        const rawProjectTrackerQuery =
+          body.project_tracker_query ?? body.projectTrackerQuery ?? payload?.project_tracker_query ?? filterTrackerQuery;
+        const projectTrackerQuery = typeof rawProjectTrackerQuery === "string" ? rawProjectTrackerQuery.trim() : "";
         const combinedFilters: Record<string, any> = {
           ...(match && typeof match === "object" ? match : {}),
-          ...(body.filters && typeof body.filters === "object" ? body.filters : {}),
+          ...rawFilters,
         };
         const hasUnsafeKey = Object.keys(combinedFilters).some(k => combinedFilters[k] !== undefined && !isPostgrestSafeFilterKey(k));
-        if (hasUnsafeKey) {
+        if (hasUnsafeKey || (table === "Buyers" && projectTrackerQuery)) {
           const offset = typeof body.offset === "number" && body.offset >= 0 ? body.offset : 0;
           const limit = typeof body.limit === "number" && body.limit > 0 ? Math.min(body.limit, 500) : 1000;
           let queryErr: any = null;
@@ -281,6 +356,9 @@ export default async function handler(req: any, res: any) {
               return q.order(table === "Buyers" ? "name" : "id", { ascending: true });
             },
             filters: combinedFilters,
+            predicate: table === "Buyers" && projectTrackerQuery
+              ? row => doesBuyerProjectTrackerMatchQuery(row, projectTrackerQuery)
+              : null,
             offset: table === "CustomDashboards" && id === undefined ? 0 : offset,
             limit: table === "CustomDashboards" && id === undefined ? 1000 : limit,
             onError: err => {

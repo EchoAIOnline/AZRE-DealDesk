@@ -135,7 +135,7 @@
   },
   {
     "name": "search_buyers",
-    "description": "Search buyers in the configured DealDesk organization. query searches name; filters are exact matches. Follow next_offset for more pages.",
+    "description": "Search buyers in the configured DealDesk organization. query searches name; filters are exact matches. project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate. Follow next_offset for more pages.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -168,6 +168,12 @@
             }
           },
           "additionalProperties": false
+        },
+        "project_tracker_query": {
+          "description": "Filter buyers whose Project Tracker entries match an address, status, year, or sold date.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         },
         "offset": {
           "default": 0,
@@ -474,6 +480,44 @@
         "offset",
         "limit"
       ],
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "_meta": {
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "openid"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "match_comp_investors",
+    "description": "Check whether a deal’s Renovation Comps and New Construction Comps (or a given comp property address) match any buyer’s Project Tracker, returning Buyer Match vs Add Investor status and matched buyers.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "deal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },

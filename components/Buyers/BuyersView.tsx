@@ -50,7 +50,7 @@ export const BuyersView: React.FC<BuyersViewProps> = ({
                 isFilterOpen={showFilterMenu} 
                 isFilterActive={filterConfig.type !== 'All'} 
                 filterContent={
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-gray-500 uppercase">Status</label>
                             <select className="w-full text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2" onChange={e => { if(e.target.value) setFilterConfig({type: 'Buyer Status', value: e.target.value}); else setFilterConfig({type: 'All', value: ''}); }} value={filterConfig.type === 'Buyer Status' ? filterConfig.value : ''}>
@@ -79,6 +79,19 @@ export const BuyersView: React.FC<BuyersViewProps> = ({
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-gray-500 uppercase">Target Location</label>
                             <input type="text" className="w-full text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2 focus:border-blue-500 outline-none" placeholder="Zip, City, or County..." value={filterConfig.type === 'Target Location' ? filterConfig.value : ''} onChange={e => { if (e.target.value) setFilterConfig({type: 'Target Location', value: e.target.value}); else setFilterConfig({type: 'All', value: ''}); }} />
+                        </div>
+                        <div className="space-y-1">
+                            <label className="text-xs font-bold text-gray-500 uppercase">Project Tracker</label>
+                            <input
+                                type="text"
+                                className="w-full text-sm bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded p-2 focus:border-blue-500 outline-none"
+                                placeholder="Address, Status, or Year..."
+                                value={filterConfig.type === 'Project Tracker' ? filterConfig.value : ''}
+                                onChange={e => {
+                                    if (e.target.value) setFilterConfig({ type: 'Project Tracker', value: e.target.value });
+                                    else setFilterConfig({ type: 'All', value: '' });
+                                }}
+                            />
                         </div>
                         <div className="space-y-1">
                             <label className="text-xs font-bold text-gray-500 uppercase">Sort By</label>

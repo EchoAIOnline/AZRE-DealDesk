@@ -43,7 +43,7 @@ import { WebEmbedModal } from './components/Shared/WebEmbedModal';
 import { GeminiChat } from './components/GeminiChat/GeminiChat';
 import { mockAcquisitionsMessages, mockDispositionsMessages } from './services/mockData';
 import { generateId, getLogTimestamp, loadGoogleMapsScript, formatCurrency, formatPhoneNumber, parseNumberFromCurrency, fetchAgentPhotoFromGAMLS, fetchAgentDetailsFromGAMLS, captureStreetViewAsBase64, calculateDaysRemaining, extractDealZip } from './services/utils';
-import { buildProjectFromComparable } from './shared/compProjectMatching.mjs';
+import { buildProjectFromComparable, doesBuyerProjectTrackerMatchQuery } from './shared/compProjectMatching.mjs';
 import { User as UserType, Deal, Agent, Brokerage, FilterConfig, CalcData, Buyer, BuyBox, Wholesaler, Contact, EmailList } from './types';
 import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
 
@@ -1398,6 +1398,9 @@ export default function App() {
           const query = (filterConfig.value || "").toLowerCase();
           filtered = filtered.filter(b => (b.buyBox?.locations || '').toLowerCase().includes(query));
       }
+      if (filterConfig.type === 'Project Tracker' && filterConfig.value) {
+          filtered = filtered.filter(b => doesBuyerProjectTrackerMatchQuery(b, filterConfig.value));
+      }
       return filtered.sort((a, b) => {
           if (buyerSort === 'A-Z') return String(a.name || a.companyName || '').trim().localeCompare(String(b.name || b.companyName || '').trim(), undefined, { sensitivity: 'base' });
           if (buyerSort === 'Z-A') return String(b.name || b.companyName || '').trim().localeCompare(String(a.name || a.companyName || '').trim(), undefined, { sensitivity: 'base' });
@@ -1467,6 +1470,9 @@ export default function App() {
       if (filterConfig.type === 'Target Location' && filterConfig.value) {
           const query = (filterConfig.value || "").toLowerCase();
           filtered = filtered.filter(b => (b.buyBox?.locations || '').toLowerCase().includes(query));
+      }
+      if (filterConfig.type === 'Project Tracker' && filterConfig.value) {
+          filtered = filtered.filter(b => doesBuyerProjectTrackerMatchQuery(b, filterConfig.value));
       }
 
       return filtered;

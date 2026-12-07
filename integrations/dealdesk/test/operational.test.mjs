@@ -142,7 +142,7 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
    geminiChat:async input=>`Answer: ${input.message}`,
  });
  const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);const client=new Client({name:'test',version:'1'});await client.connect(b);
- const listed=await client.listTools();assert.equal(listed.tools.length,66);
+ const listed=await client.listTools();assert.equal(listed.tools.length,67);
  for(const [table,name] of [['Buyers','buyer'],['Agents','agent']]) await pg.query(`INSERT INTO "${table}"(id,name,organization_id) VALUES($1,$2,$3)`,[randomUUID(),name,ORGANIZATION]);
  for(const name of ['search_deals','search_buyers','search_agents','search_tasks','search_off_market_properties']) assert.ok((await client.callTool({name,arguments:{limit:1}})).structuredContent.records.length);
  for(const [name,table] of [['buyer','Buyers'],['agent','Agents']]) {const rid=(await pg.query(`SELECT id FROM "${table}" LIMIT 1`)).rows[0].id;assert.ok((await client.callTool({name:'get_'+name,arguments:{[name+'_id']:rid}})).structuredContent.record);}
@@ -316,9 +316,25 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  assert.equal(trackerBuyer['Project Tracker'][0].address,'372 Karen Dr, Alpharetta, GA 30009');
  const updatedTrackerBuyer=(await client.callTool({name:'update_buyer',arguments:{buyer_id:trackerBuyer.id,expected_revision:trackerBuyer._revision,fields:{'Project Tracker':[...trackerBuyer['Project Tracker'],{status:'Active Listing',address:'120 Peachtree St, Atlanta, GA 30306',boughtFor:500000,soldFor:1100000,soldDate:'06/01/2026'}]}}})).structuredContent.record;
  assert.equal(updatedTrackerBuyer.projectTracker.length,2);
+ const trackerSearchAddr=(await client.callTool({name:'search_buyers',arguments:{project_tracker_query:'Karen Drive'}})).structuredContent;
+ assert.ok(trackerSearchAddr.records.some(b=>b.id===trackerBuyer.id));
+ const trackerSearchYear=(await client.callTool({name:'search_buyers',arguments:{project_tracker_query:'2025'}})).structuredContent;
+ assert.ok(trackerSearchYear.records.some(b=>b.id===trackerBuyer.id));
+ const trackerSearchMiss=(await client.callTool({name:'search_buyers',arguments:{project_tracker_query:'9999 Nonexistent Tracker Ave'}})).structuredContent;
+ assert.equal(trackerSearchMiss.records.length,0);
  const dispoWidgetRes=(await client.callTool({name:'get_dashboard_widgets',arguments:{group:'disposition'}})).structuredContent;
  assert.ok(dispoWidgetRes.dispositionMetrics.allBuyers.count>=1);
  assert.ok(dispoWidgetRes.widgets['vetted-buyers-by-zip'].data.newBuild.rows.some(r=>r.zip==='30009'));
+ const compDeal=(await client.callTool({name:'create_deal',arguments:{fields:{address:'410 Comp Match Rd',renovationComparable1:{address:'372 Karen Drive, Alpharetta, GA 30009',saleDate:'05/15/2026',salePrice:2375000,sqft:4200},newConstructionComparable1:{address:'999 Unmatched New Build Way, Atlanta, GA 30306',saleDate:'06/01/2026',salePrice:1950000,sqft:4500}}}})).structuredContent.record;
+ const compMatchRes=(await client.callTool({name:'match_comp_investors',arguments:{deal_id:compDeal.id}})).structuredContent;
+ assert.equal(compMatchRes.matchedCount,1);
+ assert.equal(compMatchRes.unmatchedCount,1);
+ assert.equal(compMatchRes.comps.find(c=>c.compKey==='renovationComparable1').status,'Buyer Match');
+ assert.equal(compMatchRes.comps.find(c=>c.compKey==='newConstructionComparable1').status,'Add Investor');
+ const addrMatchRes=(await client.callTool({name:'match_comp_investors',arguments:{address:'372 Karen Dr, Alpharetta, GA 30009'}})).structuredContent;
+ assert.equal(addrMatchRes.status,'Buyer Match');
+ assert.equal(addrMatchRes.matchedBuyers[0].buyerId,trackerBuyer.id);
+ await client.callTool({name:'delete_deal',arguments:{deal_id:compDeal.id}});
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);
  const before=(await pg.query('SELECT count(*)::int n FROM "PluginMutationAudit"')).rows[0].n;

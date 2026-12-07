@@ -1,7 +1,8 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { X, Save, Building, Building2, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2, Calendar, Pencil } from 'lucide-react';
+import { X, Save, Building, Building2, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2, Calendar, Pencil, Search } from 'lucide-react';
 import { Buyer, BuyBox, BuyerProject, Deal, User as UserType } from '../../types';
+import { doesProjectMatchQuery } from '../../shared/compProjectMatching.mjs';
 import { formatPhoneNumber, getLogTimestamp, parseNumberFromCurrency, formatCurrency, calculateDaysRemaining, serverFunctions, processPhotoUrl, loadGoogleMapsScript } from '../../services/utils';
 import { COUNTIES, SUB_MARKETS, ATLANTA_NEIGHBORHOODS, GOOGLE_MAPS_API_KEY } from '../../constants';
 import { ModalFooter, NavigationArrows, UnsavedChangesModal } from '../Shared/ModalComponents';
@@ -91,6 +92,7 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
     const [projectSoldFor, setProjectSoldFor] = useState<number>(0);
     const [projectYearBuild, setProjectYearBuild] = useState<string>('');
     const [projectSoldDate, setProjectSoldDate] = useState('');
+    const [projectSearchQuery, setProjectSearchQuery] = useState('');
     const [editingProject, setEditingProject] = useState<BuyerProject | null>(null);
     
     // Map State
@@ -99,6 +101,12 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
     const isNewEntry = useMemo(() => {
         return allBuyers && allBuyers.length > 0 ? !allBuyers.some(b => b.id === buyer.id) : true;
     }, [buyer.id, allBuyers]);
+
+    const filteredProjects = useMemo(() => {
+        const list = formData.projectTracker || [];
+        if (!projectSearchQuery.trim()) return list;
+        return list.filter(project => doesProjectMatchQuery(project, projectSearchQuery));
+    }, [formData.projectTracker, projectSearchQuery]);
     
     useEffect(() => {
         const initial = getInitialBuyerData(buyer);
@@ -116,6 +124,7 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         setProjectSoldFor(0);
         setProjectYearBuild('');
         setProjectSoldDate('');
+        setProjectSearchQuery('');
         setEditingProject(null);
     }, [buyer.id, getInitialBuyerData]);
 
@@ -1223,16 +1232,42 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                         {/* Project Tracker Section */}
                         <section className="bg-gray-50 dark:bg-gray-800/40 rounded-xl p-5 sm:p-6 border border-gray-200 dark:border-gray-700/60 space-y-5">
                             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-700 pb-3">
-                                <div className="flex items-center gap-2">
-                                    <Building2 size={15} className="text-blue-600 dark:text-blue-400" />
-                                    <h3 className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                                        Project Tracker
-                                    </h3>
-                                    {(formData.projectTracker?.length || 0) > 0 && (
-                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                                            {formData.projectTracker?.length}
-                                        </span>
-                                    )}
+                                <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <Building2 size={15} className="text-blue-600 dark:text-blue-400" />
+                                        <h3 className="text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
+                                            Project Tracker
+                                        </h3>
+                                        {(formData.projectTracker?.length || 0) > 0 && (
+                                            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600/15 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                                                {formData.projectTracker?.length}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="relative flex-1 max-w-xs min-w-[180px]">
+                                        <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                                        <input
+                                            type="text"
+                                            value={projectSearchQuery}
+                                            onChange={(e) => setProjectSearchQuery(e.target.value)}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') e.preventDefault();
+                                            }}
+                                            placeholder="Search projects..."
+                                            aria-label="Search Project Tracker"
+                                            className="w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-1.5 pl-8 pr-7 text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:border-blue-500 outline-none shadow-sm transition-colors"
+                                        />
+                                        {projectSearchQuery && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setProjectSearchQuery('')}
+                                                title="Clear project search"
+                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                                            >
+                                                <X size={12} />
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <div className="inline-flex items-center p-1 rounded-xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 shadow-sm">
@@ -1410,12 +1445,13 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                                 <div className="space-y-2.5">
                                     <div className="flex items-center justify-between">
                                         <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                                            Properties ({formData.projectTracker?.length}) · Click a card to edit
+                                            Properties ({projectSearchQuery.trim() ? `${filteredProjects.length} of ${formData.projectTracker?.length}` : formData.projectTracker?.length}) · Click a card to edit
                                         </span>
                                     </div>
 
+                                    {filteredProjects.length > 0 ? (
                                     <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar">
-                                        {(formData.projectTracker || []).map((project) => {
+                                        {filteredProjects.map((project) => {
                                             const isActiveListing = project.status === 'Active Listing';
                                             const acquisitionBasisPct =
                                                 project.boughtFor > 0 && project.soldFor > 0
@@ -1510,6 +1546,18 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                                             );
                                         })}
                                     </div>
+                                    ) : (
+                                        <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-center text-xs text-gray-500 dark:text-gray-400 flex items-center justify-center gap-2">
+                                            <span>No projects matching "{projectSearchQuery}".</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setProjectSearchQuery('')}
+                                                className="text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                                            >
+                                                Clear Search
+                                            </button>
+                                        </div>
+                                    )}
                                 </div>
                             ) : (
                                 <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-center text-xs text-gray-500 dark:text-gray-400">

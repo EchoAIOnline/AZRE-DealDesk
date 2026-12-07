@@ -197,7 +197,7 @@
   },
   {
     "name": "search_buyers",
-    "description": "Search buyers in the configured DealDesk organization. query searches name; filters are exact matches. Follow next_offset for more pages.",
+    "description": "Search buyers in the configured DealDesk organization. query searches name; filters are exact matches. project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate. Follow next_offset for more pages.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -231,6 +231,12 @@
             }
           },
           "additionalProperties": false
+        },
+        "project_tracker_query": {
+          "description": "Filter buyers whose Project Tracker entries match an address, status, year, or sold date.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         },
         "offset": {
           "default": 0,
@@ -6485,6 +6491,28 @@
         "offset",
         "limit"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "match_comp_investors",
+    "description": "Check whether a deal’s Renovation Comps and New Construction Comps (or a given comp property address) match any buyer’s Project Tracker, returning Buyer Match vs Add Investor status and matched buyers.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "deal_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
       "additionalProperties": false
     }
   },

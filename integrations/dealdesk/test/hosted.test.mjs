@@ -64,9 +64,9 @@ test('hosted MCP discovers only read tools, reads one organization and rejects a
   const client = new Client({name:'hosted-test',version:'1'});
   await client.connect(new StreamableHTTPClientTransport(new URL(base),{requestInit:{headers:{Authorization:`Bearer ${await token()}`}}}));
   try {
-    const listed = await client.listTools(); assert.equal(listed.tools.length,25);
+    const listed = await client.listTools(); assert.equal(listed.tools.length,26);
     assert.ok(listed.tools.every(tool=>tool._meta.securitySchemes[0].type==='oauth2'));
-    assert.equal(listed.tools.filter(tool=>tool.annotations.readOnlyHint).length,24);
+    assert.equal(listed.tools.filter(tool=>tool.annotations.readOnlyHint).length,25);
     const result = await client.callTool({name:'search_deals',arguments:{limit:5}});
     assert.equal(result.structuredContent.records.length,1); assert.equal(result.structuredContent.records[0].address,'AZRE fixture');
     const dash = await client.callTool({name:'get_dashboard',arguments:{timeframe:'week'}});

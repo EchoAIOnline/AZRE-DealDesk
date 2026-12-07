@@ -23,6 +23,7 @@ import { validateZillowUrl, mapZillow, safeZillowData } from '../src/zillow.mjs'
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from '../src/dashboard.mjs';
 import { createUserDirect } from '../src/users.mjs';
 import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
+import { findBuyersMatchingAddress, findCompBuyerMatchesForDeal, doesBuyerProjectTrackerMatchQuery } from '../../../shared/compProjectMatching.mjs';
 
 const contactMoveTables = ['Buyers', 'Agents', 'Wholesalers'];
 const noteFieldFor = table => (table === 'Deals' || table === 'JVDeals' ? 'logs' : table === 'OffMarketProperties' ? 'Notes' : 'notes');
@@ -39,12 +40,15 @@ const requestSchema = z.object({
     'read', 'create', 'update', 'delete', 'append_note', 'archive', 'restore',
     'move_deal', 'move_contact', 'send_email', 'zillow_scrape', 'gemini_comps', 'gemini_chat',
     'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'log_activity',
+    'match_comp_investors',
   ]),
   table: z.enum(tables).optional(),
   id: recordId.optional(),
+  deal_id: recordId.optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
   filters: z.record(z.string(), z.union([z.string().max(1000), z.boolean(), z.number()])).optional(),
   query: z.string().max(200).optional(),
+  project_tracker_query: z.string().trim().min(1).max(200).optional(),
   offset: z.number().int().min(0).max(100000).default(0),
   limit: z.number().int().min(1).max(100).default(25),
   include_archived: z.boolean().default(false),
@@ -168,7 +172,7 @@ export async function executeOperation(db, input, config) {
   if (!org) fail('CONFIGURATION', 'Plugin organization is not configured.');
   const services = config.services || {};
 
-  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed'];
+  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'match_comp_investors'];
   const isWrite =
     !readOnlyActions.includes(req.action) &&
     !(req.action === 'zillow_scrape' && !req.create_deal);
@@ -336,6 +340,58 @@ export async function executeOperation(db, input, config) {
     return await createUserDirect(db, raw, org);
   }
 
+  if (req.action === 'match_comp_investors') {
+    const p = req.payload && typeof req.payload === 'object' ? req.payload : req;
+    const targetDealId = req.deal_id ?? p.deal_id ?? req.id;
+    const rawAddr = p.address ?? req.address;
+    const targetAddress = typeof rawAddr === 'string' ? rawAddr.trim() : '';
+    if (!targetDealId && !targetAddress) {
+      fail('INVALID_REQUEST', 'deal_id or address is required for match_comp_investors.');
+    }
+
+    const buyers = [];
+    const pageSize = 1000;
+    for (let offset = 0; buyers.length < 10000; offset += pageSize) {
+      const batch = checkDb(
+        await scoped(db, 'Buyers', org)
+          .is('pluginArchivedAt', null)
+          .order('name', { ascending: true })
+          .range(offset, offset + pageSize - 1),
+      );
+      for (const row of batch) buyers.push(project('Buyers', row));
+      if (batch.length < pageSize) break;
+    }
+
+    if (targetDealId) {
+      const dealRows = checkDb(await scoped(db, 'Deals', org).eq('id', targetDealId).is('pluginArchivedAt', null));
+      if (dealRows.length !== 1) fail('NOT_FOUND', 'Active deal not found.');
+      const dealRecord = project('Deals', dealRows[0]);
+      const comps = findCompBuyerMatchesForDeal(dealRecord, buyers);
+      const matchedCount = comps.filter(c => c.status === 'Buyer Match').length;
+      const unmatchedCount = comps.filter(c => c.address && c.status === 'Add Investor').length;
+      return {
+        deal_id: dealRecord.id,
+        address: dealRecord.address || '',
+        matchedCount,
+        unmatchedCount,
+        comps,
+      };
+    }
+
+    const matches = findBuyersMatchingAddress(targetAddress, buyers);
+    return {
+      address: targetAddress,
+      status: matches.length > 0 ? 'Buyer Match' : 'Add Investor',
+      matchedBuyers: matches.map(({ buyer, matchedProjects }) => ({
+        buyerId: buyer.id,
+        name: buyer.name || '',
+        companyName: buyer.companyName || '',
+        status: buyer.status || '',
+        matchedProjects,
+      })),
+    };
+  }
+
   // --- Workflow Move Actions ---
   if (req.action === 'move_deal') {
     if (!req.id || req.expected_revision === undefined || !req.target_pipeline) {
@@ -485,6 +541,9 @@ export async function executeOperation(db, input, config) {
         return q.order(table === 'Buyers' ? 'name' : 'id', { ascending: true });
       },
       filters: req.filters || {},
+      predicate: table === 'Buyers' && req.project_tracker_query
+        ? row => doesBuyerProjectTrackerMatchQuery(row, req.project_tracker_query)
+        : null,
       offset: req.offset,
       limit: req.limit,
       onError: error => checkDb({ data: null, error }),

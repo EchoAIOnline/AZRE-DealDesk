@@ -702,6 +702,7 @@ export function matchesInMemoryFilters(row, entries) {
 export async function runFilteredQuery({
   buildQuery,
   filters = {},
+  predicate = null,
   offset = 0,
   limit = 25,
   onError,
@@ -723,7 +724,7 @@ export async function runFilteredQuery({
     return cur;
   };
 
-  if (inMemoryFilters.length === 0) {
+  if (inMemoryFilters.length === 0 && !predicate) {
     const { data, error } = await applySafe(buildQuery()).range(offset, offset + limit);
     if (error) onError(error);
     const rows = data || [];
@@ -743,7 +744,9 @@ export async function runFilteredQuery({
     if (error) onError(error);
     const batch = data || [];
     for (const row of batch) {
-      if (matchesInMemoryFilters(row, inMemoryFilters)) {
+      const filtersOk = inMemoryFilters.length === 0 || matchesInMemoryFilters(row, inMemoryFilters);
+      const predicateOk = !predicate || predicate(row);
+      if (filtersOk && predicateOk) {
         matched.push(row);
         if (matched.length >= targetCount) break;
       }
