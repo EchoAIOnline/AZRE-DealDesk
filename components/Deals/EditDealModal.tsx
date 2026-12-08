@@ -1379,10 +1379,10 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
                 const newLogs = [logMessage, ...(deal.logs || [])];
 
                 const existingTracking = [...(deal.offerDecisionTracking || [])];
-                if (existingTracking.length === 0 && deal.offerDecision) {
+                if (existingTracking.length === 0 && deal.offerDecision && deal.createdAt) {
                     existingTracking.push({
                         status: deal.offerDecision,
-                        date: deal.createdAt || now,
+                        date: deal.createdAt,
                         user: 'Initial'
                     });
                 }
@@ -2159,10 +2159,10 @@ export const EditDealModal: React.FC<EditDealModalProps> = ({
     if (CLOSED_STATUSES.includes(newStatus) && !CLOSED_STATUSES.includes(deal.offerDecision)) updates.closedDate = now;
     if ((DECLINED_STATUSES.includes(newStatus) || CANCELED_STATUSES.includes(newStatus) || newStatus === 'Canceled') && !DECLINED_STATUSES.includes(deal.offerDecision) && !CANCELED_STATUSES.includes(deal.offerDecision) && deal.offerDecision !== 'Canceled') updates.declinedDate = now;
     const existingTracking = [...(deal.offerDecisionTracking || [])];
-    if (existingTracking.length === 0 && deal.offerDecision) {
+    if (existingTracking.length === 0 && deal.offerDecision && deal.createdAt) {
         existingTracking.push({
             status: deal.offerDecision,
-            date: deal.createdAt || now,
+            date: deal.createdAt,
             user: 'Initial'
         });
     }

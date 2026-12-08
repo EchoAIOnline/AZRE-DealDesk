@@ -14,6 +14,7 @@ export const offMarketFilterShape = {
   'Owner Type': z.string().max(200).optional(),
   Interested: z.boolean().optional(),
   "I'm Not Interested": z.boolean().optional(),
+  'Owner Interested': z.boolean().optional(),
   'Owner Not Interested': z.boolean().optional(),
   Trash: z.boolean().optional(),
   'Text Message 1 Sent': z.boolean().optional(),

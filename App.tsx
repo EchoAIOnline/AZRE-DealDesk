@@ -44,6 +44,7 @@ import { GeminiChat } from './components/GeminiChat/GeminiChat';
 import { mockAcquisitionsMessages, mockDispositionsMessages } from './services/mockData';
 import { generateId, getLogTimestamp, loadGoogleMapsScript, formatCurrency, formatPhoneNumber, parseNumberFromCurrency, fetchAgentPhotoFromGAMLS, fetchAgentDetailsFromGAMLS, captureStreetViewAsBase64, calculateDaysRemaining, extractDealZip } from './services/utils';
 import { buildProjectFromComparable, doesBuyerProjectTrackerMatchQuery, getBuyerProjectTrackerList } from './shared/compProjectMatching.mjs';
+import { formatEasternDateKey, parseExplicitYearLogTimestamp } from './shared/dashboardMetrics.mjs';
 import { User as UserType, Deal, Agent, Brokerage, FilterConfig, CalcData, Buyer, BuyBox, Wholesaler, Contact, EmailList } from './types';
 import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
 
@@ -354,44 +355,46 @@ export default function App() {
                     ? Array.from(new Map(d.documents.filter(Boolean).map((doc: any, idx: number) => [String(doc.id || doc.url || `${doc.name || 'doc'}-${idx}`), doc])).values())
                     : [],
                 offerDecision: d.offerDecision === 'Canceled' ? 'Deal Canceled' : (d.offerDecision || 'No Offer Made Yet'),
-                offerDecisionTracking: Array.isArray(d.offerDecisionTracking) && d.offerDecisionTracking.length > 0 && d.offerDecisionTracking.some((t: any) => t && t.date)
-                    ? d.offerDecisionTracking
-                    : [{
-                        status: d.offerDecision === 'Canceled' ? 'Deal Canceled' : (d.offerDecision || 'No Offer Made Yet'),
-                        date: (() => {
-                            if (d.logs && Array.isArray(d.logs) && d.logs.length > 0) {
-                                for (let i = 0; i < d.logs.length; i++) {
-                                    const log = d.logs[i];
-                                    if (typeof log === 'string') {
-                                        const sepIdx = log.indexOf(': ');
-                                        let dateStr = sepIdx > 0 ? log.substring(0, sepIdx).replace(/^\[/, '').replace(/\]$/, '') : log;
-                                        if (!/\d{4}/.test(dateStr)) {
-                                            dateStr = `${dateStr} ${new Date().getFullYear()}`;
-                                        }
-                                        const parsed = new Date(dateStr);
-                                        if (!isNaN(parsed.getTime()) && parsed.getTime() > 0) return parsed.toISOString();
-                                    }
+                offerDecisionTracking: (() => {
+                    if (Array.isArray(d.offerDecisionTracking) && d.offerDecisionTracking.length > 0 && d.offerDecisionTracking.some((t: any) => t && t.date)) {
+                        return d.offerDecisionTracking;
+                    }
+                    let recoveredIso: string | null = null;
+                    if (d.createdAt) {
+                        const p = new Date(d.createdAt);
+                        if (!isNaN(p.getTime())) recoveredIso = p.toISOString();
+                    }
+                    if (!recoveredIso && (d as any).created_at) {
+                        const p = new Date((d as any).created_at);
+                        if (!isNaN(p.getTime())) recoveredIso = p.toISOString();
+                    }
+                    if (!recoveredIso && d.logs && Array.isArray(d.logs) && d.logs.length > 0) {
+                        for (let i = 0; i < d.logs.length; i++) {
+                            const log = d.logs[i];
+                            if (typeof log === 'string') {
+                                const parsed = parseExplicitYearLogTimestamp(log);
+                                if (parsed) {
+                                    recoveredIso = parsed.toISOString();
+                                    break;
                                 }
                             }
-                            if (d.createdAt) {
-                                const p = new Date(d.createdAt);
-                                if (!isNaN(p.getTime())) return p.toISOString();
-                            }
-                            if ((d as any).created_at) {
-                                const p = new Date((d as any).created_at);
-                                if (!isNaN(p.getTime())) return p.toISOString();
-                            }
-                            if (d.listingDescription) {
-                                const m = d.listingDescription.match(/(?:AZRE|scan|entered|added|created|import)[\s\w]*?([A-Za-z]{3}\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})/i);
-                                if (m && m[1]) {
-                                    const parsed = new Date(m[1].replace(',', ''));
-                                    if (!isNaN(parsed.getTime())) return parsed.toISOString();
-                                }
-                            }
-                            return d.dateListed ? new Date(d.dateListed).toISOString() : new Date().toISOString();
-                        })(),
-                        user: 'Initial'
-                    }],
+                        }
+                    }
+                    if (!recoveredIso && d.listingDescription) {
+                        const m = d.listingDescription.match(/(?:AZRE|scan|entered|added|created|import)[\s\w]*?([A-Za-z]{3}\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{4})/i);
+                        if (m && m[1]) {
+                            const parsed = new Date(m[1].replace(',', ''));
+                            if (!isNaN(parsed.getTime())) recoveredIso = parsed.toISOString();
+                        }
+                    }
+                    return recoveredIso
+                        ? [{
+                            status: d.offerDecision === 'Canceled' ? 'Deal Canceled' : (d.offerDecision || 'No Offer Made Yet'),
+                            date: recoveredIso,
+                            user: 'Initial',
+                        }]
+                        : [];
+                })(),
                 inspectionDate: d.inspectionDate ? String(d.inspectionDate).split('T')[0] : null,
                 emdDate: d.emdDate ? String(d.emdDate).split('T')[0] : null,
                 nextFollowUpDate: d.nextFollowUpDate ? String(d.nextFollowUpDate).split('T')[0] : null,
@@ -1259,12 +1262,23 @@ export default function App() {
     
     // Automatically track offerDecision changes
     if (updates.offerDecision && updates.offerDecision !== currentItem.offerDecision) {
-        const now = new Date().toISOString();
+        const nowDate = new Date();
+        const now = nowDate.toISOString();
+        const etDate = formatEasternDateKey(nowDate);
+        if (UNDER_CONTRACT_STATUSES.includes(updates.offerDecision) && !UNDER_CONTRACT_STATUSES.includes(currentItem.offerDecision) && !updates.underContractDate) {
+            updates.underContractDate = etDate;
+        }
+        if (CLOSED_STATUSES.includes(updates.offerDecision) && !CLOSED_STATUSES.includes(currentItem.offerDecision) && !updates.closedDate) {
+            updates.closedDate = etDate;
+        }
+        if ((DECLINED_STATUSES.includes(updates.offerDecision) || CANCELED_STATUSES.includes(updates.offerDecision) || updates.offerDecision === 'Canceled') && !DECLINED_STATUSES.includes(currentItem.offerDecision) && !CANCELED_STATUSES.includes(currentItem.offerDecision) && currentItem.offerDecision !== 'Canceled' && !updates.declinedDate) {
+            updates.declinedDate = etDate;
+        }
         const existingTracking = [...(currentItem.offerDecisionTracking || [])];
-        if (existingTracking.length === 0 && currentItem.offerDecision) {
+        if (existingTracking.length === 0 && currentItem.offerDecision && currentItem.createdAt) {
             existingTracking.push({
                 status: currentItem.offerDecision,
-                date: currentItem.createdAt || now,
+                date: currentItem.createdAt,
                 user: 'Initial'
             });
         }
@@ -1295,7 +1309,7 @@ export default function App() {
     }
     
     const originalTableName = currentItem.pipelineType === 'dfd' ? 'JVDeals' : 'Deals';
-    const updatedItem = { ...currentItem, ...updates };
+    const updatedItem = { ...currentItem, ...updates, ...(currentItem.createdAt ? { createdAt: currentItem.createdAt } : {}) };
     const tableName = updatedItem.pipelineType === 'dfd' ? 'JVDeals' : 'Deals';
     
     if (originalTableName !== tableName) {
@@ -1564,12 +1578,23 @@ export default function App() {
     
     // Automatically track offerDecision changes
     if (originalDeal && updatedDeal.offerDecision !== originalDeal.offerDecision) {
-        const now = new Date().toISOString();
+        const nowDate = new Date();
+        const now = nowDate.toISOString();
+        const etDate = formatEasternDateKey(nowDate);
+        if (UNDER_CONTRACT_STATUSES.includes(updatedDeal.offerDecision) && !UNDER_CONTRACT_STATUSES.includes(originalDeal.offerDecision) && !updatedDeal.underContractDate) {
+            updatedDeal.underContractDate = etDate;
+        }
+        if (CLOSED_STATUSES.includes(updatedDeal.offerDecision) && !CLOSED_STATUSES.includes(originalDeal.offerDecision) && !updatedDeal.closedDate) {
+            updatedDeal.closedDate = etDate;
+        }
+        if ((DECLINED_STATUSES.includes(updatedDeal.offerDecision) || CANCELED_STATUSES.includes(updatedDeal.offerDecision) || updatedDeal.offerDecision === 'Canceled') && !DECLINED_STATUSES.includes(originalDeal.offerDecision) && !CANCELED_STATUSES.includes(originalDeal.offerDecision) && originalDeal.offerDecision !== 'Canceled' && !updatedDeal.declinedDate) {
+            updatedDeal.declinedDate = etDate;
+        }
         const existingTracking = [...(originalDeal.offerDecisionTracking || [])];
-        if (existingTracking.length === 0 && originalDeal.offerDecision) {
+        if (existingTracking.length === 0 && originalDeal.offerDecision && originalDeal.createdAt) {
             existingTracking.push({
                 status: originalDeal.offerDecision,
-                date: originalDeal.createdAt || now,
+                date: originalDeal.createdAt,
                 user: 'Initial'
             });
         }
@@ -1582,6 +1607,9 @@ export default function App() {
         const statusLog = `${getLogTimestamp()}: Stage changed to ${updatedDeal.offerDecision}`;
         const currentLogs = Array.isArray(updatedDeal.logs) ? updatedDeal.logs : [];
         updatedDeal.logs = [statusLog, ...currentLogs];
+    }
+    if (originalDeal?.createdAt) {
+        updatedDeal.createdAt = originalDeal.createdAt;
     }
     
     // Ensure pipelineType is synced with queueStatus and listingType

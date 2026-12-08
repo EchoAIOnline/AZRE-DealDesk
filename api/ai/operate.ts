@@ -125,6 +125,7 @@ export default async function handler(req: any, res: any) {
         const queueStatus = requestedQueueStatus === "In Pipeline" ? "In Pipeline" : "In Queue";
         const newDeal = {
           id: randomUUID(),
+          createdAt: new Date().toISOString(),
           status: "Analyzing",
           offerDecision: "No Offer Made Yet",
           logs: [],
@@ -484,16 +485,28 @@ export default async function handler(req: any, res: any) {
         let insertPayload = payload;
         if (table === "Deals" && !Array.isArray(payload) && typeof payload === "object") {
           const isDfd = payload.pipelineType === "dfd" || payload.pipelineType === "jv";
+          const createdAt = payload.createdAt || new Date().toISOString();
           if (!isDfd) {
             const queueStatus = payload.queueStatus ?? (payload.pipelineType === "mls" || payload.pipelineType === "off-market" ? "In Pipeline" : "In Queue");
             const pipelineType = payload.pipelineType ?? (queueStatus === "In Queue" ? "azre-queue" : (payload.listingType === "Off-Market" ? "off-market" : "mls"));
             insertPayload = {
               listingType: "Listed On MLS",
+              createdAt,
               ...payload,
               queueStatus,
               pipelineType,
             };
+          } else {
+            insertPayload = {
+              createdAt,
+              ...payload,
+            };
           }
+        } else if (table === "JVDeals" && !Array.isArray(payload) && typeof payload === "object") {
+          insertPayload = {
+            createdAt: payload.createdAt || new Date().toISOString(),
+            ...payload,
+          };
         }
         if (table === "CustomDashboards" && !Array.isArray(payload) && typeof payload === "object") {
           const now = new Date().toISOString();

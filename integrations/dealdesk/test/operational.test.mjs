@@ -142,7 +142,7 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
    geminiChat:async input=>`Answer: ${input.message}`,
  });
  const [a,b]=InMemoryTransport.createLinkedPair();await server.connect(a);const client=new Client({name:'test',version:'1'});await client.connect(b);
- const listed=await client.listTools();assert.equal(listed.tools.length,67);
+ const listed=await client.listTools();assert.equal(listed.tools.length,68);
  for(const [table,name] of [['Buyers','buyer'],['Agents','agent']]) await pg.query(`INSERT INTO "${table}"(id,name,organization_id) VALUES($1,$2,$3)`,[randomUUID(),name,ORGANIZATION]);
  for(const name of ['search_deals','search_buyers','search_agents','search_tasks','search_off_market_properties']) assert.ok((await client.callTool({name,arguments:{limit:1}})).structuredContent.records.length);
  for(const [name,table] of [['buyer','Buyers'],['agent','Agents']]) {const rid=(await pg.query(`SELECT id FROM "${table}" LIMIT 1`)).rows[0].id;assert.ok((await client.callTool({name:'get_'+name,arguments:{[name+'_id']:rid}})).structuredContent.record);}
@@ -273,12 +273,16 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  assert.equal((await pg.query('SELECT operational_writes FROM "PluginOAuthGrants" WHERE user_id=$1',[futureUser])).rows[0].operational_writes,true);
  await pg.exec(await readFile(new URL('../backend/012-offmarket-text-call-tries.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../backend/013-offmarket-valuation-comparables.sql',import.meta.url),'utf8'));
- const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Text Message 2 Sent':true,'Called Owner Try 3':true,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
+ await pg.exec(await readFile(new URL('../backend/017-offmarket-owner-interested.sql',import.meta.url),'utf8'));
+ const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Owner Interested':true,'Text Message 2 Sent':true,'Called Owner Try 3':true,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
+ assert.equal(omPost012['Owner Interested'],true);
  assert.equal(omPost012['Text Message 2 Sent'],true);
  assert.equal(omPost012['Called Owner Try 3'],true);
  assert.equal(omPost012['Renovation ARV'],750000);
  assert.equal(omPost012['Renovation ARV Toggle'],true);
  assert.equal(omPost012['Renovation Comparable 2'].salePrice,750000);
+ const omOwnerIntSearch=(await client.callTool({name:'search_off_market_properties',arguments:{filters:{'Owner Interested':true}}})).structuredContent;
+ assert.ok(omOwnerIntSearch.records.some(r=>r.id===omPost012.id));
 
  // Pre-014 fallback: append-only OffMarketProperties Notes even when Supabase RPC hasn't run 014 yet
  await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Legacy UI plain-text seller note'),omPost012.id]);
@@ -345,6 +349,13 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  const compMatchAfterLink=(await client.callTool({name:'match_comp_investors',arguments:{deal_id:compDeal.id}})).structuredContent;
  assert.equal(compMatchAfterLink.matchedCount,2);
  assert.equal(compMatchAfterLink.unmatchedCount,0);
+ const customLinkedRes=(await client.callTool({name:'link_comp_to_buyer',arguments:{buyer_id:trackerBuyer.id,expected_revision:linkedBuyerRes.record._revision,address:'1277 Avalon Pl NE, Atlanta, GA 30306',status:'Sold Property',boughtFor:600000,soldFor:2568000,soldDate:'2025-05-23',yearBuild:2024}})).structuredContent;
+ assert.equal(customLinkedRes.record.projectTracker.length,4);
+ assert.equal(customLinkedRes.project.address,'1277 Avalon Pl NE, Atlanta, GA 30306');
+ assert.equal(customLinkedRes.project.boughtFor,600000);
+ assert.equal(customLinkedRes.project.soldFor,2568000);
+ assert.equal(customLinkedRes.project.soldDate,'05/23/2025');
+ assert.equal(customLinkedRes.project.yearBuild,2024);
  await client.callTool({name:'delete_deal',arguments:{deal_id:compDeal.id}});
 
  for(const name of ['get_deal','match_buyers']) assert.ok(!(await client.callTool({name,arguments:{deal_id:deal.id}})).isError);

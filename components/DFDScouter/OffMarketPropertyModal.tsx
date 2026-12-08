@@ -25,6 +25,7 @@ import {
   ListPlus,
   RotateCcw,
   ThumbsDown,
+  UserCheck,
   UserX,
   ChevronDown,
   StickyNote,
@@ -59,6 +60,7 @@ interface OffMarketPropertyModalProps {
   onSave: (updated: OffMarketProperty) => Promise<void>;
   onDelete?: (id: number) => Promise<void>;
   onMoveToNotInterested?: (id: number) => Promise<void>;
+  onMoveToOwnerInterested?: (id: number) => Promise<void>;
   onMoveToOwnerNotInterested?: (id: number) => Promise<void>;
   onRestore?: (id: number) => Promise<void>;
   onToggleInterested?: (property: OffMarketProperty) => Promise<void>;
@@ -561,6 +563,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   onSave,
   onDelete,
   onMoveToNotInterested,
+  onMoveToOwnerInterested,
   onMoveToOwnerNotInterested,
   onRestore,
   onToggleInterested,
@@ -1504,7 +1507,9 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
 
   const isTrashed = property['Trash'] === true;
   const isNotInterested = property["I'm Not Interested"] === true && !isTrashed;
-  const isOwnerNotInterested = property['Owner Not Interested'] === true && !isTrashed && !isNotInterested;
+  const isOwnerInterested = property['Owner Interested'] === true && !isTrashed && !isNotInterested;
+  const isOwnerNotInterested =
+    property['Owner Not Interested'] === true && !isTrashed && !isNotInterested && !isOwnerInterested;
 
   const handleConfirmDelete = async () => {
     if (!onDelete) return;
@@ -1529,6 +1534,19 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       onClose();
     } catch (err: any) {
       setSaveError(err?.message || "Failed to move property to I'm Not Interested.");
+      setIsDeleting(false);
+    }
+  };
+
+  const handleMoveToOwnerInterestedClick = async () => {
+    if (!onMoveToOwnerInterested) return;
+    setIsDeleting(true);
+    setSaveError(null);
+    try {
+      await onMoveToOwnerInterested(property.id);
+      onClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'Failed to move property to Owner Interested.');
       setIsDeleting(false);
     }
   };
@@ -1566,7 +1584,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     try {
       await onToggleInterested(property);
     } catch (err: any) {
-      setSaveError(err?.message || 'Failed to update Interested status.');
+      setSaveError(err?.message || "Failed to update I'm Interested status.");
     } finally {
       setIsTogglingInterested(false);
     }
@@ -1647,7 +1665,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                       ? 'bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
                       : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'
                   }`}
-                  title={property['Interested'] === true ? 'Remove from Interested' : 'Mark as Interested'}
+                  title={property['Interested'] === true ? "Remove from I'm Interested" : "Mark as I'm Interested"}
                 >
                   {isTogglingInterested ? (
                     <Loader2 size={14} className="animate-spin" />
@@ -1661,7 +1679,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                       }
                     />
                   )}
-                  <span>Interested</span>
+                  <span>I&apos;m Interested</span>
                 </button>
               )}
 
@@ -2623,7 +2641,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-3 bg-gray-50 dark:bg-[#172235] border-t border-gray-200 dark:border-gray-700 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
-            {(isTrashed || isNotInterested || isOwnerNotInterested) && onRestore && (
+            {(isTrashed || isNotInterested || isOwnerInterested || isOwnerNotInterested) && onRestore && (
               <button
                 type="button"
                 disabled={isSaving || isDeleting || isRestoring}
@@ -2634,7 +2652,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                 <span>Restore</span>
               </button>
             )}
-            {(onDelete || onMoveToNotInterested || onMoveToOwnerNotInterested) && (
+            {(onDelete || onMoveToNotInterested || onMoveToOwnerInterested || onMoveToOwnerNotInterested) && (
               confirmDelete ? (
                 <div className="flex items-center gap-2 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg px-2.5 py-1">
                   <span className="text-xs font-semibold text-red-700 dark:text-red-300">
@@ -2708,6 +2726,20 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                         >
                           <ThumbsDown size={13} />
                           <span>I&apos;m Not Interested</span>
+                        </button>
+                      )}
+                      {onMoveToOwnerInterested && (
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={async () => {
+                            setIsMoveMenuOpen(false);
+                            await handleMoveToOwnerInterestedClick();
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 flex items-center gap-2 transition-colors disabled:opacity-50"
+                        >
+                          <UserCheck size={13} />
+                          <span>Owner Interested</span>
                         </button>
                       )}
                       {onMoveToOwnerNotInterested && (

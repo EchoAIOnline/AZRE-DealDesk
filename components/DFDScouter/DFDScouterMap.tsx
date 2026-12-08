@@ -43,6 +43,7 @@ import {
     Phone,
     RotateCcw,
     ThumbsDown,
+    UserCheck,
     UserX,
     Calendar,
     MessageSquare,
@@ -53,6 +54,7 @@ type MapPropertyListTarget =
     | 'property-pool'
     | 'interested'
     | 'not-interested'
+    | 'owner-interested'
     | 'owner-not-interested'
     | 'trash';
 
@@ -195,7 +197,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
     const [isLoadingProperties, setIsLoadingProperties] = useState(true);
     const [propertiesError, setPropertiesError] = useState<string | null>(null);
     const [isListOpen, setIsListOpen] = useState(true);
-    const [propertyTab, setPropertyTab] = useState<'Property Pool' | 'Interested' | 'Not Interested' | 'Owner Not Interested' | 'Trash'>('Property Pool');
+    const [propertyTab, setPropertyTab] = useState<'Property Pool' | 'Interested' | 'Not Interested' | 'Owner Interested' | 'Owner Not Interested' | 'Trash'>('Property Pool');
     const [listSearch, setListSearch] = useState('');
     const [sortBy, setSortBy] = useState<
         | 'default'
@@ -352,8 +354,21 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
         return isFlagTrue(p["I'm Not Interested"]) && !isFlagTrue(p['Trash']);
     }, [isFlagTrue]);
 
+    const isOwnerInterestedProperty = useCallback((p: OffMarketProperty) => {
+        return (
+            isFlagTrue(p['Owner Interested']) &&
+            !isFlagTrue(p['Trash']) &&
+            !isFlagTrue(p["I'm Not Interested"])
+        );
+    }, [isFlagTrue]);
+
     const isOwnerNotInterestedProperty = useCallback((p: OffMarketProperty) => {
-        return isFlagTrue(p['Owner Not Interested']) && !isFlagTrue(p['Trash']) && !isFlagTrue(p["I'm Not Interested"]);
+        return (
+            isFlagTrue(p['Owner Not Interested']) &&
+            !isFlagTrue(p['Trash']) &&
+            !isFlagTrue(p["I'm Not Interested"]) &&
+            !isFlagTrue(p['Owner Interested'])
+        );
     }, [isFlagTrue]);
 
     const isInterestedProperty = useCallback((p: OffMarketProperty) => {
@@ -361,6 +376,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             isFlagTrue(p['Interested']) &&
             !isFlagTrue(p['Trash']) &&
             !isFlagTrue(p["I'm Not Interested"]) &&
+            !isFlagTrue(p['Owner Interested']) &&
             !isFlagTrue(p['Owner Not Interested'])
         );
     }, [isFlagTrue]);
@@ -401,12 +417,14 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 (p) =>
                     !isInterestedProperty(p) &&
                     !isNotInterestedProperty(p) &&
+                    !isOwnerInterestedProperty(p) &&
                     !isOwnerNotInterestedProperty(p)
             ),
         [
             activeSearchFilteredProperties,
             isInterestedProperty,
             isNotInterestedProperty,
+            isOwnerInterestedProperty,
             isOwnerNotInterestedProperty,
         ]
     );
@@ -419,6 +437,11 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
     const notInterestedPropertiesCount = useMemo(
         () => activeSearchFilteredProperties.filter(isNotInterestedProperty).length,
         [activeSearchFilteredProperties, isNotInterestedProperty]
+    );
+
+    const ownerInterestedPropertiesCount = useMemo(
+        () => activeSearchFilteredProperties.filter(isOwnerInterestedProperty).length,
+        [activeSearchFilteredProperties, isOwnerInterestedProperty]
     );
 
     const ownerNotInterestedPropertiesCount = useMemo(
@@ -437,11 +460,13 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 ? searchFilteredProperties.filter(isTrashedProperty)
                 : propertyTab === 'Not Interested'
                     ? activeSearchFilteredProperties.filter(isNotInterestedProperty)
-                    : propertyTab === 'Owner Not Interested'
-                        ? activeSearchFilteredProperties.filter(isOwnerNotInterestedProperty)
-                        : propertyTab === 'Interested'
-                            ? activeSearchFilteredProperties.filter(isInterestedProperty)
-                            : propertyPoolProperties;
+                    : propertyTab === 'Owner Interested'
+                        ? activeSearchFilteredProperties.filter(isOwnerInterestedProperty)
+                        : propertyTab === 'Owner Not Interested'
+                            ? activeSearchFilteredProperties.filter(isOwnerNotInterestedProperty)
+                            : propertyTab === 'Interested'
+                                ? activeSearchFilteredProperties.filter(isInterestedProperty)
+                                : propertyPoolProperties;
 
         if (sortBy === 'default') {
             return base;
@@ -581,6 +606,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
         isFlagTrue,
         isInterestedProperty,
         isNotInterestedProperty,
+        isOwnerInterestedProperty,
         isOwnerNotInterestedProperty,
         isTrashedProperty,
     ]);
@@ -713,6 +739,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     .update({
                         Trash: true,
                         "I'm Not Interested": false,
+                        'Owner Interested': false,
                         'Owner Not Interested': false,
                     })
                     .eq('id', id)
@@ -730,6 +757,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                               ...target,
                               Trash: true,
                               "I'm Not Interested": false,
+                              'Owner Interested': false,
                               'Owner Not Interested': false,
                           }
                         : null);
@@ -779,6 +807,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 .from('OffMarketProperties')
                 .update({
                     "I'm Not Interested": true,
+                    'Owner Interested': false,
                     'Owner Not Interested': false,
                     Interested: false,
                     Trash: false,
@@ -797,7 +826,58 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     ? {
                           ...target,
                           "I'm Not Interested": true,
+                          'Owner Interested': false,
                           'Owner Not Interested': false,
+                          Interested: false,
+                          Trash: false,
+                      }
+                    : null);
+            if (saved) {
+                setOffMarketProperties((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+            }
+            setSelectedProperty((prev) => (prev && prev.id === id ? null : prev));
+            setConfirmDeleteId((prev) => (prev === id ? null : prev));
+            setOpenMoveMenuId((prev) => (prev === id ? null : prev));
+        } finally {
+            setDeletingId(null);
+        }
+    };
+
+    const handleMoveToOwnerInterested = async (id: number) => {
+        if (id === undefined || id === null) {
+            throw new Error('Cannot move property: missing record ID.');
+        }
+        const target = offMarketProperties.find((p) => p.id === id);
+        setDeletingId(id);
+        setPropertiesError(null);
+        try {
+            const { data, error } = await supabase
+                .from('OffMarketProperties')
+                .update({
+                    'Owner Interested': true,
+                    'Owner Not Interested': false,
+                    "I'm Not Interested": false,
+                    Interested: false,
+                    Trash: false,
+                })
+                .eq('id', id)
+                .select()
+                .single();
+
+            if (error) {
+                throw new Error(
+                    error.message || 'Failed to move property to Owner Interested in Supabase.'
+                );
+            }
+
+            const saved =
+                (data as OffMarketProperty) ||
+                (target
+                    ? {
+                          ...target,
+                          'Owner Interested': true,
+                          'Owner Not Interested': false,
+                          "I'm Not Interested": false,
                           Interested: false,
                           Trash: false,
                       }
@@ -825,6 +905,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 .from('OffMarketProperties')
                 .update({
                     'Owner Not Interested': true,
+                    'Owner Interested': false,
                     "I'm Not Interested": false,
                     Interested: false,
                     Trash: false,
@@ -845,6 +926,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     ? {
                           ...target,
                           'Owner Not Interested': true,
+                          'Owner Interested': false,
                           "I'm Not Interested": false,
                           Interested: false,
                           Trash: false,
@@ -872,6 +954,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 .update({
                     Trash: false,
                     "I'm Not Interested": false,
+                    'Owner Interested': false,
                     'Owner Not Interested': false,
                 })
                 .eq('id', id)
@@ -889,6 +972,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                           ...target,
                           Trash: false,
                           "I'm Not Interested": false,
+                          'Owner Interested': false,
                           'Owner Not Interested': false,
                       }
                     : null);
@@ -912,6 +996,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 ? {
                       Interested: true,
                       "I'm Not Interested": false,
+                      'Owner Interested': false,
                       'Owner Not Interested': false,
                       Trash: false,
                   }
@@ -925,7 +1010,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 .single();
 
             if (error) {
-                throw new Error(error.message || 'Failed to update Interested status in Supabase.');
+                throw new Error(error.message || "Failed to update I'm Interested status in Supabase.");
             }
 
             const saved = (data as OffMarketProperty) || { ...prop, ...updates };
@@ -1041,6 +1126,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 ? {
                       Interested: false,
                       "I'm Not Interested": false,
+                      'Owner Interested': false,
                       'Owner Not Interested': false,
                       Trash: false,
                   }
@@ -1048,19 +1134,30 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 ? {
                       Interested: true,
                       "I'm Not Interested": false,
+                      'Owner Interested': false,
                       'Owner Not Interested': false,
                       Trash: false,
                   }
                 : target === 'not-interested'
                 ? {
                       "I'm Not Interested": true,
+                      'Owner Interested': false,
                       'Owner Not Interested': false,
+                      Interested: false,
+                      Trash: false,
+                  }
+                : target === 'owner-interested'
+                ? {
+                      'Owner Interested': true,
+                      'Owner Not Interested': false,
+                      "I'm Not Interested": false,
                       Interested: false,
                       Trash: false,
                   }
                 : target === 'owner-not-interested'
                 ? {
                       'Owner Not Interested': true,
+                      'Owner Interested': false,
                       "I'm Not Interested": false,
                       Interested: false,
                       Trash: false,
@@ -1068,6 +1165,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 : {
                       Trash: true,
                       "I'm Not Interested": false,
+                      'Owner Interested': false,
                       'Owner Not Interested': false,
                       Interested: false,
                   };
@@ -1228,8 +1326,9 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                             {(
                                 [
                                     { id: 'Property Pool', label: 'Property Pool', count: propertyPoolProperties.length },
-                                    { id: 'Interested', label: 'Interested', count: interestedPropertiesCount },
+                                    { id: 'Interested', label: "I'm Interested", count: interestedPropertiesCount },
                                     { id: 'Not Interested', label: "I'm Not Interested", count: notInterestedPropertiesCount },
+                                    { id: 'Owner Interested', label: 'Owner Interested', count: ownerInterestedPropertiesCount },
                                     { id: 'Owner Not Interested', label: 'Owner Not Interested', count: ownerNotInterestedPropertiesCount },
                                     { id: 'Trash', label: 'Trash', count: trashedPropertiesCount },
                                 ] as const
@@ -1336,11 +1435,13 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                             ? 'Trash is empty.'
                                             : propertyTab === 'Not Interested'
                                                 ? "No I'm not interested properties found yet."
-                                                : propertyTab === 'Owner Not Interested'
-                                                    ? 'No owner not interested properties found yet.'
-                                                    : propertyTab === 'Interested'
-                                                        ? 'No interested properties found yet.'
-                                                        : 'No off-market properties found yet.'}
+                                                : propertyTab === 'Owner Interested'
+                                                    ? 'No owner interested properties found yet.'
+                                                    : propertyTab === 'Owner Not Interested'
+                                                        ? 'No owner not interested properties found yet.'
+                                                        : propertyTab === 'Interested'
+                                                            ? "No I'm interested properties found yet."
+                                                            : 'No off-market properties found yet.'}
                                 </p>
                             </div>
                         ) : (
@@ -1428,7 +1529,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                         <MapPin size={14} />
                                                     </button>
                                                 )}
-                                                {(isTrashedProperty(prop) || isNotInterestedProperty(prop) || isOwnerNotInterestedProperty(prop)) && (
+                                                {(isTrashedProperty(prop) || isNotInterestedProperty(prop) || isOwnerInterestedProperty(prop) || isOwnerNotInterestedProperty(prop)) && (
                                                     <button
                                                         type="button"
                                                         disabled={restoringId === prop.id || deletingId === prop.id}
@@ -1512,6 +1613,22 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                             >
                                                                 <ThumbsDown size={13} />
                                                                 <span>I&apos;m Not Interested</span>
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={deletingId === prop.id}
+                                                                onClick={async () => {
+                                                                    setOpenMoveMenuId(null);
+                                                                    try {
+                                                                        await handleMoveToOwnerInterested(prop.id);
+                                                                    } catch (err: any) {
+                                                                        setPropertiesError(err?.message || 'Failed to move property to Owner Interested.');
+                                                                    }
+                                                                }}
+                                                                className="w-full px-3 py-1.5 text-left text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 flex items-center gap-2 transition-colors disabled:opacity-50"
+                                                            >
+                                                                <UserCheck size={13} />
+                                                                <span>Owner Interested</span>
                                                             </button>
                                                             <button
                                                                 type="button"
@@ -1704,7 +1821,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                     try {
                                                         await handleToggleInterested(prop);
                                                     } catch (err: any) {
-                                                        setPropertiesError(err?.message || 'Failed to update Interested status.');
+                                                        setPropertiesError(err?.message || "Failed to update I'm Interested status.");
                                                     }
                                                 }}
                                                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold border flex items-center gap-1 shrink-0 transition-colors disabled:opacity-60 ${
@@ -1712,7 +1829,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                         ? 'bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-700/80 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
                                                         : 'bg-gray-50 dark:bg-gray-800/80 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                                                 }`}
-                                                title={isFlagTrue(prop['Interested']) ? 'Remove from Interested' : 'Mark as Interested'}
+                                                title={isFlagTrue(prop['Interested']) ? "Remove from I'm Interested" : "Mark as I'm Interested"}
                                             >
                                                 {togglingInterestedId === prop.id ? (
                                                     <Loader2 size={11} className="animate-spin" />
@@ -1726,7 +1843,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                         }
                                                     />
                                                 )}
-                                                <span>Interested</span>
+                                                <span>I&apos;m Interested</span>
                                             </button>
                                         </div>
                                     </div>
@@ -1756,6 +1873,9 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     onDelete={selectedProperty.id > 0 ? handleDeleteProperty : undefined}
                     onMoveToNotInterested={
                         selectedProperty.id > 0 ? handleMoveToNotInterested : undefined
+                    }
+                    onMoveToOwnerInterested={
+                        selectedProperty.id > 0 ? handleMoveToOwnerInterested : undefined
                     }
                     onMoveToOwnerNotInterested={
                         selectedProperty.id > 0 ? handleMoveToOwnerNotInterested : undefined
@@ -2071,8 +2191,9 @@ const DFDMapContent = ({
 
     const MAP_LIST_LABELS: Record<MapPropertyListTarget, string> = {
         'property-pool': 'Property Pool',
-        'interested': 'Interested',
+        'interested': "I'm Interested",
         'not-interested': "I'm Not Interested",
+        'owner-interested': 'Owner Interested',
         'owner-not-interested': 'Owner Not Interested',
         'trash': 'Trash',
     };
@@ -2131,13 +2252,18 @@ const DFDMapContent = ({
             },
             {
                 target: 'interested',
-                label: 'Add to Interested',
+                label: "Add to I'm Interested",
                 className: 'bg-amber-600 hover:bg-amber-700 text-white',
             },
             {
                 target: 'not-interested',
                 label: "Add to I'm Not Interested",
                 className: 'bg-orange-600 hover:bg-orange-700 text-white',
+            },
+            {
+                target: 'owner-interested',
+                label: 'Add to Owner Interested',
+                className: 'bg-emerald-600 hover:bg-emerald-700 text-white',
             },
             {
                 target: 'owner-not-interested',

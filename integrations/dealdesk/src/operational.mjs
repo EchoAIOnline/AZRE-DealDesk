@@ -117,7 +117,7 @@ const crmReadFilter = table =>
   Object.fromEntries(
     (searchFields[table] || []).map(k => [
       k,
-      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Renovation ARV Toggle', 'New Construction ARV Toggle'].includes(k)
+      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Renovation ARV Toggle', 'New Construction ARV Toggle'].includes(k)
         ? z.boolean().optional()
         : z.string().max(1000).optional(),
     ]),
@@ -699,6 +699,102 @@ async function appendOffMarketNoteFallback(db, { id: targetId, note, category, r
   return resultPayload;
 }
 
+async function updateBuyerProjectTrackerFallback(db, { id: targetId, expectedRevision, projectTracker, request_id, source, identity }) {
+  if (!identity?.session_id || !identity?.sub || !identity?.client_id) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+  const { data: grantRows, error: grantError } = await db
+    .from('PluginOAuthGrants')
+    .select('client_id,operational_writes,enabled')
+    .eq('user_id', identity.sub)
+    .eq('client_id', identity.client_id)
+    .eq('organization_id', HOSTED_ORG)
+    .eq('resource', HOSTED_RESOURCE)
+    .eq('enabled', true)
+    .eq('operational_writes', true);
+  if (grantError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!grantRows || grantRows.length === 0) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+
+  const requestBody = {
+    tool: source,
+    patch: { 'Project Tracker': projectTracker },
+    note: null,
+    category: null,
+    target: null,
+  };
+
+  if (request_id) {
+    const { data: replayRows, error: replayError } = await db
+      .from('PluginMutationAudit')
+      .select('request_body,result')
+      .eq('user_id', identity.sub)
+      .eq('client_id', identity.client_id)
+      .eq('request_id', request_id);
+    if (replayError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+    if (replayRows && replayRows.length > 0) {
+      const existing = replayRows[0];
+      if (canonicalJson(existing.request_body) === canonicalJson(requestBody)) {
+        return { ...(existing.result || {}), replayed: true };
+      }
+      fail('REQUEST_ID_REUSED', 'This request_id was used for a different operation.');
+    }
+  }
+
+  const { data: rows, error: readError } = await scopeOrgQuery(
+    db.from('Buyers').select('*'),
+    'Buyers',
+    HOSTED_ORG,
+  ).eq('id', targetId);
+  if (readError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!rows || rows.length !== 1) fail('NOT_FOUND', 'Buyer not found.');
+  const row = rows[0];
+  if (row.pluginArchivedAt) fail('ARCHIVED', 'Restore this buyer before editing.');
+  if (row.pluginRevision !== expectedRevision) {
+    fail('CONFLICT', 'The buyer record changed. Read it again with get_buyer before retrying.');
+  }
+
+  const updatePatch = {
+    'Project Tracker': projectTracker,
+    ...(row.organization_id == null ? { organization_id: HOSTED_ORG } : {}),
+  };
+
+  let updateQ = scopeOrgQuery(
+    db.from('Buyers').update(updatePatch).eq('id', row.id),
+    'Buyers',
+    HOSTED_ORG,
+  );
+  if (row.pluginRevision !== null && row.pluginRevision !== undefined) {
+    updateQ = updateQ.eq('pluginRevision', expectedRevision);
+  }
+  const { data: updatedRows, error: updateError } = await updateQ.select('*');
+  if (updateError) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!updatedRows || updatedRows.length !== 1) {
+    fail('CONFLICT', 'The buyer record changed. Read it again with get_buyer before retrying.');
+  }
+
+  const updatedRow = updatedRows[0];
+  const resultPayload = { record: updatedRow };
+  const { data: auditData, error: auditError } = await db.rpc('dealdesk_log_service_audit', {
+    p_tool: source,
+    p_entity_type: 'Buyers',
+    p_entity_id: String(updatedRow.id),
+    p_request_body: requestBody,
+    p_result: resultPayload,
+    p_user: identity.sub,
+    p_client: identity.client_id,
+    p_session: identity.session_id,
+    p_request: request_id ?? null,
+  });
+  if (!auditError && auditData?.error) {
+    const e = new DomainError(auditData.error.code, auditData.error.message);
+    if (auditData.error.details) e.details = auditData.error.details;
+    throw e;
+  }
+  return resultPayload;
+}
+
 export async function mutate(db, name, input, identity, source = name) {
   const tool = operationalTools.find(t => t.name === name);
   if (!tool) fail('TOOL_UNAVAILABLE', 'This mutation is unavailable.');
@@ -804,7 +900,7 @@ export async function mutate(db, name, input, identity, source = name) {
     const updatedTracker = normalizeBuyerProjectTracker([newEntry, ...existingProjects], args.request_id || args.buyer_id);
     linkedProject = newEntry;
     rpcTool = 'update_buyer';
-    rpcSource = source || 'link_comp_to_buyer';
+    rpcSource = rpcTool;
     rpcId = args.buyer_id;
     patch = { 'Project Tracker': updatedTracker };
   }
@@ -853,6 +949,20 @@ export async function mutate(db, name, input, identity, source = name) {
         id: rpcId,
         note: rpcNote,
         category: args.category ?? null,
+        request_id: args.request_id ?? null,
+        source: rpcSource,
+        identity,
+      });
+    } else if (
+      rpcTool === 'update_buyer' &&
+      mutationResult.error.code === 'INVALID_REQUEST' &&
+      Object.keys(patch).length === 1 &&
+      Array.isArray(patch['Project Tracker'])
+    ) {
+      mutationResult = await updateBuyerProjectTrackerFallback(db, {
+        id: rpcId,
+        expectedRevision: args.expected_revision,
+        projectTracker: patch['Project Tracker'],
         request_id: args.request_id ?? null,
         source: rpcSource,
         identity,

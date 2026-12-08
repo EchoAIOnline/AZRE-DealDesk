@@ -654,24 +654,49 @@ export async function executeOperation(db, input, config) {
     }
 
     let defaults = {};
+    const nowIso = new Date().toISOString();
+    const etDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(nowIso));
+    const ucStageSet = new Set(['Seller Accepted Offer', 'Agent Sending Contract', 'Deal Under Contract']);
+    const closedStageSet = new Set(['Deal Successfully Closed']);
+    const declinedStageSet = new Set([
+      'Listing Removed - Now Off Market', 'Offer Declined', 'Offer Declined and Sold',
+      'Sold To Another Investor', 'Priced Too High To Buy', 'No Longer Interested In Buying',
+      'Declined', 'Deal No Longer Available', 'Deal Canceled', 'Canceled',
+    ]);
+
     if (table === 'Deals') {
       const effectiveQueueStatus = payload.queueStatus || 'In Queue';
+      const initialOffer = payload.offerDecision || 'No Offer Made Yet';
       defaults = {
         status: 'Analyzing',
-        offerDecision: 'No Offer Made Yet',
+        offerDecision: initialOffer,
         logs: [],
         dealType: [],
         dispo: { photos: false, blast: false },
         queueStatus: effectiveQueueStatus,
         pipelineType: computeDealPipelineType(effectiveQueueStatus, payload.listingType || 'Listed On MLS'),
+        createdAt: nowIso,
+        ...(ucStageSet.has(initialOffer) ? { underContractDate: etDate } : {}),
+        ...(closedStageSet.has(initialOffer) ? { closedDate: etDate } : {}),
+        ...(declinedStageSet.has(initialOffer) ? { declinedDate: etDate } : {}),
       };
     } else if (table === 'JVDeals') {
+      const initialOffer = payload.offerDecision || 'Available';
       defaults = {
-        offerDecision: 'Available',
+        offerDecision: initialOffer,
         pipelineType: payload.pipelineType || 'dfd',
         logs: [],
         dealType: [],
         dispo: { photos: false, blast: false },
+        createdAt: nowIso,
+        ...(ucStageSet.has(initialOffer) ? { underContractDate: etDate } : {}),
+        ...(closedStageSet.has(initialOffer) ? { closedDate: etDate } : {}),
+        ...(declinedStageSet.has(initialOffer) ? { declinedDate: etDate } : {}),
       };
     } else if (table === 'Buyers') {
       defaults = { status: 'New Lead', subscriptionStatus: 'Subscribed', notes: [], propertiesBought: 0, 'Project Tracker': [] };
@@ -685,12 +710,11 @@ export async function executeOperation(db, input, config) {
     } else if (table === 'Wholesalers') {
       defaults = { status: 'New', subscriptionStatus: 'Subscribed', notes: [], properties: [], closedDealIds: [] };
     } else if (table === 'OffMarketProperties') {
-      defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
+      defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Interested': false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
     } else if (table === 'PluginTasks') {
       defaults = { status: 'Open' };
     } else if (table === 'CustomDashboards') {
-      const now = new Date().toISOString();
-      defaults = { widgets: [], is_default: false, createdAt: now, updatedAt: now };
+      defaults = { widgets: [], is_default: false, createdAt: nowIso, updatedAt: nowIso };
     }
 
     const rowToInsert = (isBigintPk || isCustomDashboards)
@@ -742,7 +766,27 @@ export async function executeOperation(db, input, config) {
     if ((table === 'Deals' || table === 'JVDeals') && patch.offerDecision && patch.offerDecision !== row.offerDecision) {
       const history = row.offerDecisionTracking || [];
       if (!Array.isArray(history)) fail('INVALID_RECORD', 'Existing stage history needs repair.');
-      patch.offerDecisionTracking = [...history, { status: patch.offerDecision, date: new Date().toISOString(), user: 'DealDesk plugin' }];
+      const transitionIso = new Date().toISOString();
+      const transitionEtDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(transitionIso));
+      patch.offerDecisionTracking = [...history, { status: patch.offerDecision, date: transitionIso, user: 'DealDesk plugin' }];
+      if (['Seller Accepted Offer', 'Agent Sending Contract', 'Deal Under Contract'].includes(patch.offerDecision) && !patch.underContractDate) {
+        patch.underContractDate = transitionEtDate;
+      }
+      if (patch.offerDecision === 'Deal Successfully Closed' && !patch.closedDate) {
+        patch.closedDate = transitionEtDate;
+      }
+      if ([
+        'Listing Removed - Now Off Market', 'Offer Declined', 'Offer Declined and Sold',
+        'Sold To Another Investor', 'Priced Too High To Buy', 'No Longer Interested In Buying',
+        'Declined', 'Deal No Longer Available', 'Deal Canceled', 'Canceled',
+      ].includes(patch.offerDecision) && !patch.declinedDate) {
+        patch.declinedDate = transitionEtDate;
+      }
     }
     if (table === 'Agents' && patch.name && !patch.agentFirstName) {
       Object.assign(patch, splitAgentName(patch.name));

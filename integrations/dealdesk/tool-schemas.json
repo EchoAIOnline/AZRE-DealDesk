@@ -6677,6 +6677,9 @@
             "I'm Not Interested": {
               "type": "boolean"
             },
+            "Owner Interested": {
+              "type": "boolean"
+            },
             "Owner Not Interested": {
               "type": "boolean"
             },
@@ -7770,6 +7773,12 @@
               ]
             },
             "I'm Not Interested": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "Owner Interested": {
               "type": [
                 "boolean",
                 "null"
@@ -9266,6 +9275,12 @@
                 "null"
               ]
             },
+            "Owner Interested": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "Owner Not Interested": {
               "type": [
                 "boolean",
@@ -10386,7 +10401,7 @@
   },
   {
     "name": "get_dashboard",
-    "description": "Read live AZRE DealDesk Dashboard KPIs (acquisition & disposition), 7-day trends, timeframe metrics, 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, widget catalog, live widget datasets, and shared custom dashboards.",
+    "description": "Read live AZRE DealDesk Dashboard KPIs (acquisition & disposition), 7-day trends, Eastern Time timeframe metrics, 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, widget catalog, live widget datasets, shared custom dashboards, and reportingMetadata.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -10472,7 +10487,7 @@
   },
   {
     "name": "get_custom_dashboards",
-    "description": "Read all customized dashboards shared across all DealDesk users, including layout widgets, widget metadata, and live resolved widget data.",
+    "description": "Read all customized dashboards shared across all DealDesk users, including layout widgets, widget metadata, live resolved widget data, and reportingMetadata.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -10526,7 +10541,7 @@
   },
   {
     "name": "get_dashboard_widgets",
-    "description": "Read the full DealDesk widget catalog (general, acquisition, disposition, plus any custom dashboard widgets) and their live computed datasets, optionally filtered by group, widget_type, widget_types, or dashboard_id.",
+    "description": "Read the full DealDesk widget catalog (general, acquisition, disposition, plus any custom dashboard widgets), live computed datasets, and reportingMetadata, optionally filtered by group, widget_type, widget_types, or dashboard_id.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
@@ -10653,7 +10668,7 @@
   },
   {
     "name": "get_activity_feed",
-    "description": "Read the organization Activity Feed (activity_logs) ordered newest-first, with optional filters for action_type, entity_type, entity_id, user_id, sent_text_to_agent_only, and since timestamp.",
+    "description": "Read the organization Activity Feed (activity_logs) ordered newest-first, with optional filters for action_type (DEAL_CREATED matches both DEAL_CREATED and CREATE+DEAL), entity_type, entity_id, user_id, sent_text_to_agent_only, and since (ISO timestamp, Eastern calendar date, or today/week/month/year).",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",

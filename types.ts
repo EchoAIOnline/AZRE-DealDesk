@@ -523,6 +523,7 @@ export interface OffMarketProperty {
   'Auction City State'?: string | null;
   'Interested'?: boolean | null;
   "I'm Not Interested"?: boolean | null;
+  'Owner Interested'?: boolean | null;
   'Owner Not Interested'?: boolean | null;
   'Off Market List'?: string[] | null;
   'Trash'?: boolean | null;

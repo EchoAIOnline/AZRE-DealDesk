@@ -130,6 +130,7 @@ export default async function handler(req: any, res: any) {
         widgetCatalog: snapshot.widgetCatalog,
         widgets: snapshot.widgets,
         dispositionMetrics: snapshot.dispositionMetrics,
+        reportingMetadata: snapshot.reportingMetadata,
       });
     }
 

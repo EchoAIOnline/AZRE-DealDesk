@@ -13,6 +13,7 @@ import { AddWidgetDrawer } from './AddWidgetDrawer';
 import { DashboardWidgetMeta, getDefaultDashboardWidgets, getWidgetMeta } from './dashboardWidgets';
 import { BuyerDonutWidget } from './BuyerDonutWidget';
 import { computeDispositionMetrics } from '../../shared/dashboardWidgetCatalog.mjs';
+import { computeAcquisitionDashboardMetrics } from '../../shared/dashboardMetrics.mjs';
 
 interface DashboardProps {
     currentUser: UserType | null;
@@ -162,162 +163,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         closedDeals: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&q=80&w=800' // Keys/Property
     };
 
-    // KPI Calculations
-    const kpis = useMemo(() => {
-        const now = new Date();
-        // Use 7-day trend comparison
-        const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
-
-        const getDealsInPeriod = (start: Date, end: Date) => {
-            return deals.filter(d => {
-                // Use createdAt or fallback to now
-                const date = new Date(d.createdAt || new Date());
-                return date >= start && date < end;
-            });
-        };
-
-        const currentPeriodDeals = getDealsInPeriod(oneWeekAgo, now);
-        const previousPeriodDeals = getDealsInPeriod(twoWeeksAgo, oneWeekAgo);
-
-        const calculateTrend = (current: number, previous: number) => {
-            return current - previous;
-        };
-
-        // Active Statuses
-        const activeStatuses = [...POTENTIAL_STATUSES, ...UNDER_CONTRACT_STATUSES];
-
-        // Total Deals (Active Pipeline)
-        const totalDeals = deals.filter(d => activeStatuses.includes(d.offerDecision)).length;
-        const currentTotal = currentPeriodDeals.filter(d => activeStatuses.includes(d.offerDecision)).length;
-        const previousTotal = previousPeriodDeals.filter(d => activeStatuses.includes(d.offerDecision)).length;
-        const totalTrend = calculateTrend(currentTotal, previousTotal);
-
-        // Under Contract
-        const underContract = deals.filter(d => UNDER_CONTRACT_STATUSES.includes(d.offerDecision)).length;
-        const currentUC = currentPeriodDeals.filter(d => UNDER_CONTRACT_STATUSES.includes(d.offerDecision)).length;
-        const previousUC = previousPeriodDeals.filter(d => UNDER_CONTRACT_STATUSES.includes(d.offerDecision)).length;
-        const ucTrend = calculateTrend(currentUC, previousUC);
-
-        // Closed Deals
-        const closedDeals = deals.filter(d => CLOSED_STATUSES.includes(d.offerDecision)).length;
-        const currentClosed = currentPeriodDeals.filter(d => CLOSED_STATUSES.includes(d.offerDecision)).length;
-        const previousClosed = previousPeriodDeals.filter(d => CLOSED_STATUSES.includes(d.offerDecision)).length;
-        const closedTrend = calculateTrend(currentClosed, previousClosed);
-
-        // Potential Revenue (Sum of desiredWholesaleProfit for Active Deals)
-        const potentialRevenue = deals
-            .filter(d => activeStatuses.includes(d.offerDecision))
-            .reduce((sum, d) => sum + (d.desiredWholesaleProfit || 0), 0);
-        
-        const currentRevenue = currentPeriodDeals
-            .filter(d => activeStatuses.includes(d.offerDecision))
-            .reduce((sum, d) => sum + (d.desiredWholesaleProfit || 0), 0);
-        const previousRevenue = previousPeriodDeals
-            .filter(d => activeStatuses.includes(d.offerDecision))
-            .reduce((sum, d) => sum + (d.desiredWholesaleProfit || 0), 0);
-        const revenueTrend = calculateTrend(currentRevenue, previousRevenue);
-
-        return {
-            totalDeals, totalTrend,
-            underContract, ucTrend,
-            closedDeals, closedTrend,
-            potentialRevenue, revenueTrend
-        };
-    }, [deals]);
-
-    // Sort deals by newest first for Recent Deals section
-    const recentDeals = useMemo(() => {
-        const unique = Array.from(new Map(deals.map(d => [d.id, d])).values());
-        return unique
-            .filter(d => !d.pipelineType || d.pipelineType === 'mls' || d.pipelineType === 'off-market' || d.pipelineType === 'dfd' || d.pipelineType === 'azre-queue')
-            .sort((a, b) => {
-                const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-                const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-                return dateB - dateA;
-            });
-    }, [deals]);
-
-    // Chart Data Calculation (Last 14 Days Daily)
-    const chartData = useMemo(() => {
-        const days = 14;
-        const data = [];
-        const now = new Date();
-
-        for (let i = days - 1; i >= 0; i--) {
-            const date = new Date(now);
-            date.setDate(now.getDate() - i);
-            date.setHours(0, 0, 0, 0);
-            
-            const nextDate = new Date(date);
-            nextDate.setDate(date.getDate() + 1);
-
-            // Format: "Oct 24"
-            const label = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' });
-
-            const dealsInDay = deals.filter(d => {
-                const dDate = new Date(d.createdAt || new Date());
-                return dDate >= date && dDate < nextDate;
-            });
-
-            data.push({
-                name: label,
-                Potential: dealsInDay.filter(d => POTENTIAL_STATUSES.includes(d.offerDecision)).length,
-                UnderContract: dealsInDay.filter(d => UNDER_CONTRACT_STATUSES.includes(d.offerDecision)).length,
-                Closed: dealsInDay.filter(d => CLOSED_STATUSES.includes(d.offerDecision)).length,
-                Declined: dealsInDay.filter(d => DECLINED_STATUSES.includes(d.offerDecision)).length
-            });
-        }
-        return data;
-    }, [deals]);
-
-    // Real Upcoming Tasks from Agents & Buyers
-    const upcomingTasks = useMemo(() => {
-        const tasks: { id: string; title: string; date: Date; type: 'agent' | 'buyer'; timeDisplay: string }[] = [];
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-
-        // Process Agents
-        agents.forEach(agent => {
-            if (agent.nextFollowUpDate) {
-                // Parse "YYYY-MM-DD"
-                const [y, m, d] = agent.nextFollowUpDate.split('-').map(Number);
-                const date = new Date(y, m - 1, d);
-                if (date >= today) {
-                    tasks.push({
-                        id: agent.id,
-                        title: `Follow up with ${agent.name}`,
-                        date: date,
-                        type: 'agent',
-                        timeDisplay: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                    });
-                }
-            }
-        });
-
-        // Process Buyers
-        buyers.forEach(buyer => {
-            if (buyer.nextFollowUpDate) {
-                const [y, m, d] = buyer.nextFollowUpDate.split('-').map(Number);
-                const date = new Date(y, m - 1, d);
-                if (date >= today) {
-                    tasks.push({
-                        id: buyer.id,
-                        title: `Follow up with buyer ${buyer.name}`,
-                        date: date,
-                        type: 'buyer',
-                        timeDisplay: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-                    });
-                }
-            }
-        });
-
-        // Sort by Date Ascending
-        return tasks.sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 20);
-    }, [agents, buyers]);
-
-    // Real Activity Feed
+    // Real Activity Feed & Metric Data Sources
     const [activities, setActivities] = useState<ActivityLog[]>([]);
+    const [createLogs, setCreateLogs] = useState<ActivityLog[]>([]);
     const [loiLogs, setLoiLogs] = useState<ActivityLog[]>([]);
     const [ownerTextLogs, setOwnerTextLogs] = useState<ActivityLog[]>([]);
     const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>[]>([]);
@@ -354,11 +202,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         const fetchActivities = async () => {
             const logs = await activityLogService.getRecentActivity(20);
             setActivities(logs);
-            
-            const loiLogsData = await activityLogService.getLogsByActionType('LOI_SENT');
-            setLoiLogs(loiLogsData);
 
-            const ownerTextLogsData = await activityLogService.getLogsByActionType('OWNER_TEXT_SENT');
+            const [createLogsData, dealCreatedLogsData, loiLogsData, ownerTextLogsData] = await Promise.all([
+                activityLogService.getLogsByActionType('CREATE'),
+                activityLogService.getLogsByActionType('DEAL_CREATED'),
+                activityLogService.getLogsByActionType('LOI_SENT'),
+                activityLogService.getLogsByActionType('OWNER_TEXT_SENT'),
+            ]);
+            setCreateLogs([...(createLogsData || []), ...(dealCreatedLogsData || [])]);
+            setLoiLogs(loiLogsData);
             setOwnerTextLogs(ownerTextLogsData);
 
             try {
@@ -426,228 +278,75 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         return () => clearInterval(interval);
     }, []);
 
-    const getStartDateForTimeframe = (timeframe: 'today' | 'week' | 'month' | 'year') => {
-        const now = new Date();
-        const startDate = new Date();
-        if (timeframe === 'today') {
-            startDate.setHours(0, 0, 0, 0);
-        } else if (timeframe === 'week') {
-            const day = startDate.getDay();
-            const diff = startDate.getDate() - day + (day === 0 ? -6 : 1);
-            startDate.setDate(diff);
-            startDate.setHours(0, 0, 0, 0);
-        }
-        if (timeframe === 'month') {
-            startDate.setDate(1);
-            startDate.setHours(0, 0, 0, 0);
-        }
-        if (timeframe === 'year') {
-            startDate.setMonth(0, 1);
-            startDate.setHours(0, 0, 0, 0);
-        }
-        return startDate;
-    };
-
-    const totalLoisSent = useMemo(() => {
-        const startDate = getStartDateForTimeframe(totalLoisTimeframe);
-        return deals.filter(d => {
-            const hasLoi = d.loiSent || d.offerDecision === 'Made Written Offer On Property';
-            if (!hasLoi) return false;
-            
-            let dateToUseStr = d.loiSentDate || d.createdAt;
-            if (d.offerDecisionTracking && d.offerDecisionTracking.length > 0) {
-                 const tracking = d.offerDecisionTracking.find(t => t.status === 'Made Written Offer On Property');
-                 if (tracking) dateToUseStr = tracking.date;
-            }
-            const dateToUse = dateToUseStr ? new Date(dateToUseStr) : new Date();
-            return dateToUse >= startDate;
-        }).reduce((sum, d) => sum + Math.max(1, d.dispo?.loiSentAgents?.length || 1), 0);
-    }, [deals, totalLoisTimeframe]);
-
-    const loiSentByUser = useMemo(() => {
-        const startDate = getStartDateForTimeframe(userLoisTimeframe);
-        const counts: Record<string, number> = {};
-        
-        allUsers.forEach(u => {
-            counts[u.name] = 0;
+    // Unified Acquisition Dashboard Metrics (shared calculation engine with Hosted MCP & REST APIs)
+    const acquisitionMetrics = useMemo(() => {
+        return computeAcquisitionDashboardMetrics({
+            deals,
+            agents,
+            buyers,
+            offMarketProps,
+            activityLogs: [...activities, ...createLogs],
+            loiLogs,
+            ownerTextLogs,
+            users: allUsers,
+            timeframes: {
+                default: dealsAddedTimeframe,
+                dealsAdded: dealsAddedTimeframe,
+                listingsRemoved: listingsRemovedTimeframe,
+                offersDeclined: offersDeclinedTimeframe,
+                dealCanceled: dealCanceledTimeframe,
+                lois: totalLoisTimeframe,
+                userLois: userLoisTimeframe,
+                agentTexts: totalAgentTextsTimeframe,
+                userAgentTexts: userAgentTextsTimeframe,
+                agentConvos: agentConvosTimeframe,
+                ownerTexts: totalOwnerTextsTimeframe,
+                userOwnerTexts: userOwnerTextsTimeframe,
+                ownerConvos: ownerConvosTimeframe,
+            },
+            includeChart: true,
+            recentDealsLimit: Math.max(deals.length, 50),
+            upcomingTasksLimit: 20,
         });
+    }, [
+        deals,
+        agents,
+        buyers,
+        offMarketProps,
+        activities,
+        createLogs,
+        loiLogs,
+        ownerTextLogs,
+        allUsers,
+        dealsAddedTimeframe,
+        listingsRemovedTimeframe,
+        offersDeclinedTimeframe,
+        dealCanceledTimeframe,
+        totalLoisTimeframe,
+        userLoisTimeframe,
+        totalAgentTextsTimeframe,
+        userAgentTextsTimeframe,
+        agentConvosTimeframe,
+        totalOwnerTextsTimeframe,
+        userOwnerTextsTimeframe,
+        ownerConvosTimeframe,
+    ]);
 
-        // Add any missing users from the deals just in case
-        deals.forEach(d => {
-            const hasLoi = d.loiSent || d.offerDecision === 'Made Written Offer On Property';
-            if (!hasLoi) return;
-            
-            let dateToUseStr = d.loiSentDate || d.createdAt;
-            let sentBy = d.loiSentBy || d.acquisitionManager || 'Unknown User';
-            
-            if (d.offerDecisionTracking && d.offerDecisionTracking.length > 0) {
-                 const tracking = d.offerDecisionTracking.find(t => t.status === 'Made Written Offer On Property');
-                 if (tracking) { 
-                     dateToUseStr = tracking.date;
-                     sentBy = tracking.user || sentBy;
-                 }
-            }
-            const dateToUse = dateToUseStr ? new Date(dateToUseStr) : new Date();
-            if (dateToUse >= startDate) {
-                if (counts[sentBy] === undefined) counts[sentBy] = 0;
-                counts[sentBy] += Math.max(1, d.dispo?.loiSentAgents?.length || 1);
-            }
-        });
-        
-        return counts;
-    }, [deals, userLoisTimeframe, allUsers]);
-
-    const dealsAddedCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(dealsAddedTimeframe);
-        return deals.filter(d => new Date(d.createdAt || new Date()) >= startDate).length;
-    }, [deals, dealsAddedTimeframe]);
-
-    const listingsRemovedCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(listingsRemovedTimeframe);
-        return deals.filter(d => d.offerDecision === 'Listing Removed - Now Off Market' && new Date(d.createdAt || new Date()) >= startDate).length;
-    }, [deals, listingsRemovedTimeframe]);
-
-    const offersDeclinedCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(offersDeclinedTimeframe);
-        return deals.filter(d => (d.offerDecision === 'Offer Declined' || d.offerDecision === 'Offer Declined and Sold') && new Date(d.createdAt || new Date()) >= startDate).length;
-    }, [deals, offersDeclinedTimeframe]);
-
-    const dealCanceledCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(dealCanceledTimeframe);
-        return deals.filter(d => (d.offerDecision === 'Deal Canceled' || d.offerDecision === 'Canceled') && new Date(d.createdAt || new Date()) >= startDate).length;
-    }, [deals, dealCanceledTimeframe]);
-
-    const totalAgentTextsSent = useMemo(() => {
-        const startDate = getStartDateForTimeframe(totalAgentTextsTimeframe);
-        return agents.filter(a => {
-            const dateStr = a.agentRelationshipDates?.sentTextToAgent || (a as any).sentTextToAgentDate;
-            if (!dateStr) return false;
-            return new Date(dateStr) >= startDate;
-        }).length;
-    }, [agents, totalAgentTextsTimeframe]);
-
-    const agentTextsSentByUser = useMemo(() => {
-        const startDate = getStartDateForTimeframe(userAgentTextsTimeframe);
-        const counts: Record<string, number> = {};
-        
-        allUsers.forEach(u => {
-            counts[u.name] = 0;
-        });
-
-        agents.forEach(a => {
-            const dateStr = a.agentRelationshipDates?.sentTextToAgent || (a as any).sentTextToAgentDate;
-            if (!dateStr) return;
-            const dateToUse = new Date(dateStr);
-            let sentBy = a.acquisitionManager || 'Unknown User';
-            if (dateToUse >= startDate) {
-                if (counts[sentBy] === undefined) counts[sentBy] = 0;
-                counts[sentBy] += 1;
-            }
-        });
-        
-        return counts;
-    }, [agents, userAgentTextsTimeframe, allUsers]);
-
-    const agentConversationsCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(agentConvosTimeframe);
-        return agents.filter(a => {
-            const dateStr = a.agentRelationshipDates?.spokeWithAgent || (a as any).spokeWithAgentDate;
-            if (!dateStr) return false;
-            return new Date(dateStr) >= startDate;
-        }).length;
-    }, [agents, agentConvosTimeframe]);
-
-    const getLatestActiveTimestamp = (pairs: Array<[boolean | null | undefined, string | null | undefined]>): string | null => {
-        let latestStr: string | null = null;
-        let latestMs = -Infinity;
-        for (const [flag, ts] of pairs) {
-            if (flag === true && ts) {
-                const ms = new Date(ts).getTime();
-                if (!Number.isNaN(ms) && ms > latestMs) {
-                    latestMs = ms;
-                    latestStr = ts;
-                }
-            }
-        }
-        return latestStr;
-    };
-
-    type OffMarketMetricRow = Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>;
-
-    const getOwnerTextTimestamp = (p: OffMarketMetricRow) =>
-        getLatestActiveTimestamp([
-            [p['Text Message 1 Sent'], p['TMS 1 Date and Time']],
-            [p['Text Message 2 Sent'], p['TMS 2 Date and Time']],
-            [p['Text Message 3 Sent'], p['TMS 3 Date and Time']],
-        ]);
-
-    const getOwnerCalledTimestamp = (p: OffMarketMetricRow) =>
-        getLatestActiveTimestamp([
-            [p['Called Owner Try 1'], p['Called Try 1 Date and Time']],
-            [p['Called Owner Try 2'], p['Called Try 2 Date and Time']],
-            [p['Called Owner Try 3'], p['Called Try 3 Date and Time']],
-        ]);
-
-    const hasAnyOwnerTextSent = (p: Pick<OffMarketProperty, 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent'>) =>
-        p['Text Message 1 Sent'] === true || p['Text Message 2 Sent'] === true || p['Text Message 3 Sent'] === true;
-
-    const totalOwnerTextsSent = useMemo(() => {
-        const startDate = getStartDateForTimeframe(totalOwnerTextsTimeframe);
-        return offMarketProps.filter(p => {
-            const dateStr = getOwnerTextTimestamp(p);
-            if (!dateStr) return false;
-            return new Date(dateStr) >= startDate;
-        }).length;
-    }, [offMarketProps, totalOwnerTextsTimeframe]);
-
-    const ownerTextsSentByUser = useMemo(() => {
-        const startDate = getStartDateForTimeframe(userOwnerTextsTimeframe);
-        const counts: Record<string, number> = {};
-
-        allUsers.forEach(u => {
-            counts[u.name] = 0;
-        });
-
-        const propMap = new Map<string, OffMarketMetricRow>();
-        offMarketProps.forEach(p => {
-            propMap.set(String(p.id), p);
-        });
-
-        const seenPropertyIds = new Set<string>();
-        ownerTextLogs.forEach(log => {
-            const entityId = String(log.entity_id || '');
-            if (entityId) {
-                if (seenPropertyIds.has(entityId)) return;
-                const matchedProp = propMap.get(entityId);
-                if (matchedProp && !hasAnyOwnerTextSent(matchedProp)) {
-                    return;
-                }
-                seenPropertyIds.add(entityId);
-            }
-
-            const matchedProp = entityId ? propMap.get(entityId) : undefined;
-            const dateStr = (matchedProp ? getOwnerTextTimestamp(matchedProp) : null) || log.metadata?.tmsDateTime || log.created_at;
-            if (!dateStr) return;
-
-            const dateToUse = new Date(dateStr);
-            const sentBy = log.user_name || 'Unknown User';
-            if (dateToUse >= startDate) {
-                if (counts[sentBy] === undefined) counts[sentBy] = 0;
-                counts[sentBy] += 1;
-            }
-        });
-
-        return counts;
-    }, [ownerTextLogs, offMarketProps, userOwnerTextsTimeframe, allUsers]);
-
-    const ownerConversationsCount = useMemo(() => {
-        const startDate = getStartDateForTimeframe(ownerConvosTimeframe);
-        return offMarketProps.filter(p => {
-            const dateStr = getOwnerCalledTimestamp(p);
-            if (!dateStr) return false;
-            return new Date(dateStr) >= startDate;
-        }).length;
-    }, [offMarketProps, ownerConvosTimeframe]);
+    const { kpis, chartData, recentDeals, upcomingTasks, timeframeMetrics } = acquisitionMetrics;
+    const {
+        dealsAddedCount,
+        listingsRemovedCount,
+        offersDeclinedCount,
+        dealCanceledCount,
+        totalLoisSent,
+        loiSentByUser,
+        totalAgentTextsSent,
+        agentTextsSentByUser,
+        agentConversationsCount,
+        totalOwnerTextsSent,
+        ownerTextsSentByUser,
+        ownerConversationsCount,
+    } = timeframeMetrics;
 
     const [vettedBuyersStrategy, setVettedBuyersStrategy] = useState<'new-build' | 'renovation'>('new-build');
 

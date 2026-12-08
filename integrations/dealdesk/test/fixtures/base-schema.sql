@@ -243,6 +243,7 @@ CREATE TABLE IF NOT EXISTS public."OffMarketProperties" (
     "Auction City State" TEXT,
     "Interested" BOOLEAN DEFAULT false,
     "I'm Not Interested" BOOLEAN DEFAULT false,
+    "Owner Interested" BOOLEAN DEFAULT false,
     "Owner Not Interested" BOOLEAN DEFAULT false,
     "Off Market List" JSONB DEFAULT '[]'::jsonb,
     "Trash" BOOLEAN DEFAULT false,

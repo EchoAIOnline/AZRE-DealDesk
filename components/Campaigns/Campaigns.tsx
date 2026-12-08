@@ -258,10 +258,10 @@ export const Campaigns: React.FC<CampaignsProps> = ({
                     );
                     for (const d of dealsToUpdate) {
                          const existingTracking = [...(d.offerDecisionTracking || [])];
-                         if (existingTracking.length === 0 && d.offerDecision) {
+                         if (existingTracking.length === 0 && d.offerDecision && d.createdAt) {
                              existingTracking.push({
                                  status: d.offerDecision,
-                                 date: d.createdAt || nowStr,
+                                 date: d.createdAt,
                                  user: 'Initial'
                              });
                          }
