@@ -432,6 +432,17 @@ export interface Integration {
     inviteCode?: string;
 }
 
+export type PhoneNumberDecisionStatus = 'Phone Number Does Not Work' | 'Wrong Phone Number';
+
+export interface PhoneNumberStatusEntry {
+  ownerNumber: 1 | 2 | 3 | 4;
+  ownerName?: string | null;
+  phoneField: string;
+  phoneNumber?: string | null;
+  status: PhoneNumberDecisionStatus;
+  updatedAt?: string | null;
+}
+
 export interface OffMarketProperty {
   id: number;
   created_at?: string | null;
@@ -544,6 +555,7 @@ export interface OffMarketProperty {
   'Called Try 3 Date and Time'?: string | null;
   'DNC Status'?: boolean | null;
   'DNC Date and Time'?: string | Record<string, any> | null;
+  'Phone Number Status'?: Record<string, PhoneNumberStatusEntry> | PhoneNumberStatusEntry[] | Record<string, any> | null;
   'Text Message Templates'?: Record<string, any> | string[] | null;
   'Renovation ARV'?: number | null;
   'Renovation ARV Toggle'?: boolean | null;

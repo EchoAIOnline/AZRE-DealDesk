@@ -24,6 +24,22 @@ const anyNumber = z.number().finite().min(-1e12).max(1e12);
 const date = z.iso.date();
 const list = z.array(text).max(100);
 const jsonRecord = z.record(z.string(), z.unknown());
+const phoneNumberStatusValueSchema = z.enum([
+  'Phone Number Does Not Work',
+  'Wrong Phone Number',
+]);
+const phoneNumberStatusEntrySchema = z.object({
+  ownerNumber: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  ownerName: freeText.nullable().optional(),
+  phoneField: freeText.optional(),
+  phoneNumber: freeText.nullable().optional(),
+  status: phoneNumberStatusValueSchema,
+  updatedAt: freeText.nullable().optional(),
+}).strict();
+const phoneNumberStatusSchema = z.union([
+  z.record(z.string(), z.union([phoneNumberStatusEntrySchema, phoneNumberStatusValueSchema])),
+  z.array(phoneNumberStatusEntrySchema).max(50),
+]).nullable().describe('Phone number status decisions keyed by owner phone field (e.g. "Owner 1 Phone Number 1"), supporting "Phone Number Does Not Work" and "Wrong Phone Number"; null clears.');
 const optional = shape => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, v.optional()]));
 
 const boundedBuyBox = z.object(optional({
@@ -298,6 +314,7 @@ export const offMarketPropertyFields = {
   'Called Try 1 Date and Time': freeText.nullable(),
   'Called Try 2 Date and Time': freeText.nullable(),
   'Called Try 3 Date and Time': freeText.nullable(),
+  'Phone Number Status': phoneNumberStatusSchema,
   'Text Message Templates': z.union([jsonRecord, z.array(freeText)]).nullable(),
   'Renovation ARV': money.nullable(),
   'Renovation ARV Toggle': z.boolean().nullable(),

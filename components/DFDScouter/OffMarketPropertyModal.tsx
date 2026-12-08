@@ -33,8 +33,10 @@ import {
   Edit3,
   TrendingUp,
   Ban,
+  PhoneOff,
+  Flag,
 } from 'lucide-react';
-import { Comparable, OffMarketProperty } from '../../types';
+import { Comparable, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
@@ -253,6 +255,87 @@ const writeLocalDncTimestamp = (propertyId: number, ts: string | null) => {
   } catch {
     // Ignore storage errors
   }
+};
+
+const PHONE_NUMBER_STATUS_OPTIONS: readonly PhoneNumberDecisionStatus[] = [
+  'Phone Number Does Not Work',
+  'Wrong Phone Number',
+];
+
+const parseOwnerPhoneFieldMeta = (
+  fieldKey: string
+): { ownerNumber: 1 | 2 | 3 | 4; phoneSlot: number } | null => {
+  const match = String(fieldKey || '').match(/^Owner\s+([1-4])\s+Phone\s+Number\s+(\d+)$/i);
+  if (!match) return null;
+  return {
+    ownerNumber: Number(match[1]) as 1 | 2 | 3 | 4,
+    phoneSlot: Number(match[2]),
+  };
+};
+
+const normalizePhoneNumberStatusMap = (
+  raw: unknown
+): Record<string, PhoneNumberStatusEntry> => {
+  if (!raw) return {};
+  let parsed = raw;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return {};
+    }
+  }
+  const result: Record<string, PhoneNumberStatusEntry> = {};
+  const assignEntry = (fieldKey: string, val: any) => {
+    const meta = parseOwnerPhoneFieldMeta(fieldKey);
+    if (typeof val === 'string') {
+      if (val === 'Phone Number Does Not Work' || val === 'Wrong Phone Number') {
+        result[fieldKey] = {
+          ownerNumber: meta?.ownerNumber || 1,
+          ownerName: null,
+          phoneField: fieldKey,
+          phoneNumber: null,
+          status: val,
+          updatedAt: null,
+        };
+      }
+      return;
+    }
+    if (!val || typeof val !== 'object') return;
+    const status = val.status;
+    if (status !== 'Phone Number Does Not Work' && status !== 'Wrong Phone Number') return;
+    const resolvedField =
+      typeof val.phoneField === 'string' && val.phoneField.trim()
+        ? val.phoneField.trim()
+        : fieldKey;
+    const resolvedMeta = parseOwnerPhoneFieldMeta(resolvedField) || meta;
+    const ownerNum = ([1, 2, 3, 4].includes(Number(val.ownerNumber))
+      ? Number(val.ownerNumber)
+      : resolvedMeta?.ownerNumber || 1) as 1 | 2 | 3 | 4;
+    result[resolvedField] = {
+      ownerNumber: ownerNum,
+      ownerName: typeof val.ownerName === 'string' ? val.ownerName : null,
+      phoneField: resolvedField,
+      phoneNumber: typeof val.phoneNumber === 'string' ? val.phoneNumber : null,
+      status,
+      updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : null,
+    };
+  };
+
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (item && typeof item === 'object' && typeof (item as any).phoneField === 'string') {
+        assignEntry((item as any).phoneField, item);
+      }
+    }
+    return result;
+  }
+  if (typeof parsed === 'object') {
+    for (const [k, v] of Object.entries(parsed as Record<string, any>)) {
+      assignEntry(k, v);
+    }
+  }
+  return result;
 };
 
 export const DATE_OFF_MARKET_COLUMNS = new Set<keyof OffMarketProperty>([
@@ -628,6 +711,12 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     return property['DNC Status'] === true && property.id ? readLocalDncTimestamp(property.id) : null;
   });
   const [isMarkingDnc, setIsMarkingDnc] = useState(false);
+  const [phoneNumberStatusMap, setPhoneNumberStatusMap] = useState<
+    Record<string, PhoneNumberStatusEntry>
+  >(() => normalizePhoneNumberStatusMap(property['Phone Number Status']));
+  const [openPhoneStatusMenu, setOpenPhoneStatusMenu] = useState<string | null>(null);
+  const [markingPhoneField, setMarkingPhoneField] = useState<string | null>(null);
+  const [phoneStatusError, setPhoneStatusError] = useState<string | null>(null);
   const [textGeneratorError, setTextGeneratorError] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
 
@@ -843,6 +932,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     );
     setDncStatus(nextDnc);
     setDncDateTime(nextDnc ? (nextDncTs || (property.id ? readLocalDncTimestamp(property.id) : null)) : null);
+    setPhoneNumberStatusMap(normalizePhoneNumberStatusMap(property['Phone Number Status']));
 
     const nextRenoComps: [Comparable | null, Comparable | null, Comparable | null] = [
       normalizeComparableInput(property['Renovation Comparable 1']),
@@ -882,6 +972,8 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       setNewConstructionARVToggle(nextNewToggle);
       setCompsError(null);
       setTextGeneratorError(null);
+      setPhoneStatusError(null);
+      setOpenPhoneStatusMenu(null);
       setIsTemplateModalOpen(false);
       setSaveError(null);
       setConfirmDelete(false);
@@ -904,15 +996,22 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   }, [initialTemplates]);
 
   useEffect(() => {
-    if (!isMoveMenuOpen) return;
-    const handleWindowClick = () => setIsMoveMenuOpen(false);
+    if (!isMoveMenuOpen && !openPhoneStatusMenu) return;
+    const handleWindowClick = () => {
+      setIsMoveMenuOpen(false);
+      setOpenPhoneStatusMenu(null);
+    };
     window.addEventListener('click', handleWindowClick);
     return () => window.removeEventListener('click', handleWindowClick);
-  }, [isMoveMenuOpen]);
+  }, [isMoveMenuOpen, openPhoneStatusMenu]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (openPhoneStatusMenu) {
+          setOpenPhoneStatusMenu(null);
+          return;
+        }
         if (isTemplateModalOpen) {
           setIsTemplateModalOpen(false);
           return;
@@ -922,7 +1021,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isTemplateModalOpen]);
+  }, [onClose, isTemplateModalOpen, openPhoneStatusMenu]);
 
   const fullPropertyAddress = useMemo(
     () =>
@@ -1161,6 +1260,86 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }
   };
 
+  const buildOwnerDisplayName = (
+    ownerNum: 1 | 2 | 3 | 4,
+    stateMap: Record<string, string>,
+    fallbackName?: string | null
+  ): string => {
+    const full = [
+      stateMap[`Owner ${ownerNum} First Name`],
+      stateMap[`Owner ${ownerNum} Last Name`],
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return full || (fallbackName && fallbackName.trim()) || `Owner ${ownerNum}`;
+  };
+
+  const handleSetPhoneNumberStatus = async (
+    phoneFieldKey: string,
+    ownerNum: 1 | 2 | 3 | 4,
+    chosenStatus: PhoneNumberDecisionStatus | null
+  ) => {
+    setOpenPhoneStatusMenu(null);
+    setPhoneStatusError(null);
+
+    const currentEntry = phoneNumberStatusMap[phoneFieldKey];
+    const nextStatus: PhoneNumberDecisionStatus | null =
+      chosenStatus && currentEntry?.status === chosenStatus ? null : chosenStatus;
+
+    const nextMap: Record<string, PhoneNumberStatusEntry> = { ...phoneNumberStatusMap };
+    const liveOwnerName = buildOwnerDisplayName(ownerNum, formState);
+    const livePhoneNumber = (formState[phoneFieldKey] ?? '').trim();
+
+    if (nextStatus === null) {
+      delete nextMap[phoneFieldKey];
+    } else {
+      nextMap[phoneFieldKey] = {
+        ownerNumber: ownerNum,
+        ownerName: liveOwnerName,
+        phoneField: phoneFieldKey,
+        phoneNumber: livePhoneNumber,
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    if (isNewProperty) {
+      setPhoneNumberStatusMap(nextMap);
+      if (saveSuccess) setSaveSuccess(false);
+      return;
+    }
+
+    setMarkingPhoneField(phoneFieldKey);
+    const payloadToSave = Object.keys(nextMap).length > 0 ? nextMap : null;
+
+    try {
+      const { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update({ 'Phone Number Status': payloadToSave })
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'Failed to update Phone Number Status in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        'Phone Number Status': payloadToSave,
+      };
+      setPhoneNumberStatusMap(
+        normalizePhoneNumberStatusMap(saved['Phone Number Status'] ?? payloadToSave)
+      );
+      onPropertyUpdated?.(saved);
+    } catch (err: any) {
+      setPhoneStatusError(err?.message || 'Failed to update Phone Number Status.');
+    } finally {
+      setMarkingPhoneField(null);
+    }
+  };
+
   const handleSaveTemplates = async (updatedTemplates: TextMessageTemplatesConfig) => {
     if (onSaveTemplates) {
       await onSaveTemplates(updatedTemplates);
@@ -1287,6 +1466,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         ...section,
         showFullAddress: section.id === 'location',
         showFullMailingAddress: section.id === 'mailing',
+        showPhoneNumberStatus: section.id === 'owners',
         showValuationComparables: section.id === 'valuation-comparables',
         showTextGenerator: section.id === 'text-message-generator',
       }));
@@ -1299,6 +1479,17 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         section.id === 'mailing' &&
         ('full owner mailing address'.includes(q) ||
           fullOwnerMailingAddress.toLowerCase().includes(q));
+      const phoneStatusMatchText = Object.values(phoneNumberStatusMap)
+        .map((entry) => `${entry.ownerName || ''} ${entry.phoneNumber || ''} ${entry.status || ''}`)
+        .join(' ')
+        .toLowerCase();
+      const showPhoneNumberStatus =
+        section.id === 'owners' &&
+        ('phone number status'.includes(q) ||
+          'phone number does not work'.includes(q) ||
+          'wrong phone number'.includes(q) ||
+          'owner name'.includes(q) ||
+          phoneStatusMatchText.includes(q));
       const compAddressesText = [...renovationComps, ...newConstructionComps]
         .map((c) => c?.address || '')
         .join(' ')
@@ -1331,6 +1522,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         ...section,
         showFullAddress,
         showFullMailingAddress,
+        showPhoneNumberStatus,
         showValuationComparables,
         showTextGenerator,
         fields: section.fields.filter(
@@ -1344,6 +1536,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         s.fields.length > 0 ||
         s.showFullAddress ||
         s.showFullMailingAddress ||
+        s.showPhoneNumberStatus ||
         s.showValuationComparables ||
         s.showTextGenerator
     );
@@ -1352,6 +1545,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     formState,
     fullPropertyAddress,
     fullOwnerMailingAddress,
+    phoneNumberStatusMap,
     textMessageText,
     renovationComps,
     newConstructionComps,
@@ -1493,6 +1687,16 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       payload['New Construction Comparable 1'] = serializeComparableForDb(newConstructionComps[0]);
       payload['New Construction Comparable 2'] = serializeComparableForDb(newConstructionComps[1]);
       payload['New Construction Comparable 3'] = serializeComparableForDb(newConstructionComps[2]);
+      const syncedPhoneStatusMap: Record<string, PhoneNumberStatusEntry> = {};
+      for (const [k, entry] of Object.entries(phoneNumberStatusMap)) {
+        syncedPhoneStatusMap[k] = {
+          ...entry,
+          ownerName: buildOwnerDisplayName(entry.ownerNumber, formState, entry.ownerName),
+          phoneNumber: (formState[k] ?? '').trim() || entry.phoneNumber || '',
+        };
+      }
+      payload['Phone Number Status'] =
+        Object.keys(syncedPhoneStatusMap).length > 0 ? syncedPhoneStatusMap : null;
 
       justSavedRef.current = true;
       await onSave(payload as OffMarketProperty);
@@ -2147,7 +2351,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                       return (
                         <div
                           key={`owner-group-${ownerNum}`}
-                          className="first:pt-0 pt-5 first:mt-0 pb-5 last:pb-0 space-y-3"
+                          className="first:pt-0 pt-5 first:mt-0 pb-5 space-y-3"
                         >
                           <div className="flex items-center gap-2">
                             <User size={13} className="text-blue-500" />
@@ -2176,24 +2380,307 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
 
                           {phoneFields.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                              {phoneFields.map((field) => (
-                                <div key={field.key}>
-                                  <label className="text-xs text-gray-600 dark:text-gray-400 font-medium block mb-1">
-                                    {field.label}
-                                  </label>
-                                  <input
-                                    type="text"
-                                    value={formState[field.key] ?? ''}
-                                    onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                                    className="w-full rounded-lg p-2 text-sm border outline-none transition-colors bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white focus:border-blue-500"
-                                  />
-                                </div>
-                              ))}
+                              {phoneFields.map((field) => {
+                                const currentDecision = phoneNumberStatusMap[field.key]?.status;
+                                const isMenuOpen = openPhoneStatusMenu === field.key;
+                                const isBusy = markingPhoneField === field.key;
+
+                                return (
+                                  <div key={field.key}>
+                                    <label className="text-xs text-gray-600 dark:text-gray-400 font-medium block mb-1">
+                                      {field.label}
+                                    </label>
+                                    <div className="flex items-center gap-1.5 relative">
+                                      <input
+                                        type="text"
+                                        value={formState[field.key] ?? ''}
+                                        onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                                        className="w-full min-w-0 flex-1 rounded-lg p-2 text-sm border outline-none transition-colors bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white focus:border-blue-500"
+                                      />
+                                      <div className="relative shrink-0">
+                                        <button
+                                          type="button"
+                                          disabled={isBusy || isSaving || isDeleting}
+                                          aria-label={`Set status for ${field.label}`}
+                                          aria-expanded={isMenuOpen}
+                                          title={
+                                            currentDecision
+                                              ? `${currentDecision} (click to change)`
+                                              : 'Phone Number Status Decision'
+                                          }
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setOpenPhoneStatusMenu((prev) =>
+                                              prev === field.key ? null : field.key
+                                            );
+                                          }}
+                                          className={`h-[38px] w-[34px] flex items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
+                                            currentDecision === 'Phone Number Does Not Work'
+                                              ? 'bg-red-50 dark:bg-red-950/40 border-red-400 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60'
+                                              : currentDecision === 'Wrong Phone Number'
+                                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 dark:border-amber-700 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/60'
+                                                : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'
+                                          }`}
+                                        >
+                                          {isBusy ? (
+                                            <Loader2 size={14} className="animate-spin" />
+                                          ) : currentDecision === 'Phone Number Does Not Work' ? (
+                                            <PhoneOff size={14} />
+                                          ) : currentDecision === 'Wrong Phone Number' ? (
+                                            <AlertCircle size={14} />
+                                          ) : (
+                                            <Flag size={13} />
+                                          )}
+                                        </button>
+
+                                        {isMenuOpen && (
+                                          <div
+                                            onClick={(e) => e.stopPropagation()}
+                                            className="absolute right-0 top-full mt-1 w-60 rounded-lg bg-white dark:bg-[#1e293b] border border-gray-200 dark:border-gray-700 shadow-xl py-1 z-40"
+                                          >
+                                            {PHONE_NUMBER_STATUS_OPTIONS.map((option) => {
+                                              const isSelected = currentDecision === option;
+                                              return (
+                                                <button
+                                                  key={option}
+                                                  type="button"
+                                                  onClick={() =>
+                                                    handleSetPhoneNumberStatus(
+                                                      field.key,
+                                                      ownerNum as 1 | 2 | 3 | 4,
+                                                      option
+                                                    )
+                                                  }
+                                                  className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                                                    option === 'Phone Number Does Not Work'
+                                                      ? isSelected
+                                                        ? 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300'
+                                                        : 'text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20'
+                                                      : isSelected
+                                                        ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                                                        : 'text-gray-700 dark:text-gray-200 hover:bg-amber-50 dark:hover:bg-amber-900/20'
+                                                  }`}
+                                                >
+                                                  <span className="flex items-center gap-2 min-w-0">
+                                                    {option === 'Phone Number Does Not Work' ? (
+                                                      <PhoneOff size={13} className="text-red-500 shrink-0" />
+                                                    ) : (
+                                                      <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                                                    )}
+                                                    <span className="truncate">{option}</span>
+                                                  </span>
+                                                  {isSelected && <Check size={13} className="shrink-0" />}
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
                       );
                     })}
+
+                    {/* Phone Number Status Section directly under Owner 4 */}
+                    {section.showPhoneNumberStatus && (
+                      <div className="pt-5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <PhoneOff size={13} className="text-blue-500" />
+                            <h4 className="text-xs font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider">
+                              Phone Number Status
+                            </h4>
+                          </div>
+                          {Object.keys(phoneNumberStatusMap).length > 0 && (
+                            <span className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                              {Object.keys(phoneNumberStatusMap).length} decided
+                            </span>
+                          )}
+                        </div>
+
+                        {phoneStatusError && (
+                          <div className="flex items-center gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
+                            <AlertCircle size={14} className="shrink-0" />
+                            <span>{phoneStatusError}</span>
+                          </div>
+                        )}
+
+                        {(() => {
+                          const entries = Object.values(phoneNumberStatusMap);
+                          const rowsByOwner = ([1, 2, 3, 4] as const)
+                            .map((ownerNum) => {
+                              const ownerEntries = entries
+                                .filter((entry) => {
+                                  const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
+                                  return (meta?.ownerNumber || entry.ownerNumber) === ownerNum;
+                                })
+                                .sort((a, b) => a.phoneField.localeCompare(b.phoneField));
+
+                              if (ownerEntries.length === 0) return null;
+
+                              const explicitFullName = [
+                                formState[`Owner ${ownerNum} First Name`],
+                                formState[`Owner ${ownerNum} Last Name`],
+                              ]
+                                .filter(Boolean)
+                                .join(' ')
+                                .trim();
+                              const ownerDisplayName =
+                                explicitFullName ||
+                                ownerEntries.find((e) => e.ownerName && e.ownerName.trim())?.ownerName?.trim() ||
+                                `Owner ${ownerNum}`;
+
+                              const doesNotWorkList = ownerEntries.filter(
+                                (e) => e.status === 'Phone Number Does Not Work'
+                              );
+                              const wrongNumberList = ownerEntries.filter(
+                                (e) => e.status === 'Wrong Phone Number'
+                              );
+
+                              return {
+                                ownerNum,
+                                ownerDisplayName,
+                                hasCustomName: Boolean(explicitFullName),
+                                doesNotWorkList,
+                                wrongNumberList,
+                              };
+                            })
+                            .filter((row): row is NonNullable<typeof row> => row !== null);
+
+                          return (
+                            <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/80">
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="border-b border-gray-200 dark:border-gray-700 bg-gray-100/80 dark:bg-gray-900/60 text-[11px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300">
+                                    <th className="py-2.5 px-3 w-1/3">Owner Name</th>
+                                    <th className="py-2.5 px-3 w-1/3">Phone Number Does Not Work</th>
+                                    <th className="py-2.5 px-3 w-1/3">Wrong Phone Number</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200 dark:divide-gray-700/70">
+                                  {rowsByOwner.length === 0 ? (
+                                    <tr>
+                                      <td
+                                        colSpan={3}
+                                        className="py-3.5 px-3 text-center text-xs text-gray-500 dark:text-gray-400"
+                                      >
+                                        No phone number statuses decided yet. Use the decision icon next to any owner phone number above.
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    rowsByOwner.map((row) => (
+                                      <tr key={`phone-status-owner-${row.ownerNum}`}>
+                                        <td className="py-2.5 px-3 align-top">
+                                          <div className="font-semibold text-gray-900 dark:text-white">
+                                            {row.ownerDisplayName}
+                                          </div>
+                                          {row.hasCustomName && (
+                                            <div className="text-[10px] text-gray-500 dark:text-gray-400">
+                                              Owner {row.ownerNum}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="py-2.5 px-3 align-top">
+                                          {row.doesNotWorkList.length === 0 ? (
+                                            <span className="text-gray-400 dark:text-gray-500">—</span>
+                                          ) : (
+                                            <div className="flex flex-wrap gap-1.5">
+                                              {row.doesNotWorkList.map((entry) => {
+                                                const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
+                                                const displayPhone =
+                                                  (formState[entry.phoneField] ?? '').trim() ||
+                                                  (entry.phoneNumber ?? '').trim() ||
+                                                  'No number entered';
+                                                return (
+                                                  <span
+                                                    key={entry.phoneField}
+                                                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 font-medium"
+                                                  >
+                                                    <span>{displayPhone}</span>
+                                                    {meta && (
+                                                      <span className="text-[10px] text-red-500/80 dark:text-red-400/80">
+                                                        (P{meta.phoneSlot})
+                                                      </span>
+                                                    )}
+                                                    <button
+                                                      type="button"
+                                                      title={`Clear status for ${entry.phoneField}`}
+                                                      disabled={markingPhoneField === entry.phoneField}
+                                                      onClick={() =>
+                                                        handleSetPhoneNumberStatus(
+                                                          entry.phoneField,
+                                                          row.ownerNum,
+                                                          null
+                                                        )
+                                                      }
+                                                      className="ml-0.5 text-red-400 hover:text-red-700 dark:hover:text-red-200 transition-colors disabled:opacity-50"
+                                                    >
+                                                      <X size={11} />
+                                                    </button>
+                                                  </span>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="py-2.5 px-3 align-top">
+                                          {row.wrongNumberList.length === 0 ? (
+                                            <span className="text-gray-400 dark:text-gray-500">—</span>
+                                          ) : (
+                                            <div className="flex flex-wrap gap-1.5">
+                                              {row.wrongNumberList.map((entry) => {
+                                                const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
+                                                const displayPhone =
+                                                  (formState[entry.phoneField] ?? '').trim() ||
+                                                  (entry.phoneNumber ?? '').trim() ||
+                                                  'No number entered';
+                                                return (
+                                                  <span
+                                                    key={entry.phoneField}
+                                                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300 font-medium"
+                                                  >
+                                                    <span>{displayPhone}</span>
+                                                    {meta && (
+                                                      <span className="text-[10px] text-amber-600/80 dark:text-amber-400/80">
+                                                        (P{meta.phoneSlot})
+                                                      </span>
+                                                    )}
+                                                    <button
+                                                      type="button"
+                                                      title={`Clear status for ${entry.phoneField}`}
+                                                      disabled={markingPhoneField === entry.phoneField}
+                                                      onClick={() =>
+                                                        handleSetPhoneNumberStatus(
+                                                          entry.phoneField,
+                                                          row.ownerNum,
+                                                          null
+                                                        )
+                                                      }
+                                                      className="ml-0.5 text-amber-500 hover:text-amber-800 dark:hover:text-amber-200 transition-colors disabled:opacity-50"
+                                                    >
+                                                      <X size={11} />
+                                                    </button>
+                                                  </span>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    ))
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </div>
                 ) : section.id === 'text-message-generator' ? (
                   <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-4">
