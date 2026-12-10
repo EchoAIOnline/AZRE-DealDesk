@@ -29,6 +29,8 @@ export const offMarketFilterShape = {
   'Called Try 1 Date and Time': z.string().max(100).optional(),
   'Called Try 2 Date and Time': z.string().max(100).optional(),
   'Called Try 3 Date and Time': z.string().max(100).optional(),
+  'DNC Status': z.boolean().optional(),
+  'DNC Date and Time': z.string().max(100).optional(),
   'Renovation ARV Toggle': z.boolean().optional(),
   'New Construction ARV Toggle': z.boolean().optional(),
 };

@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { X, Save, Building, Building2, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2, Calendar, Pencil, Search } from 'lucide-react';
-import { Buyer, BuyBox, BuyerProject, Deal, User as UserType } from '../../types';
+import { X, Save, Building, Building2, User, Phone, Mail, MapPin, DollarSign, Home, FileText, Plus, Upload, CheckCircle, LayoutGrid, Loader2, ArrowRightLeft, Activity, Ban, AlertTriangle, Globe, Share2, ExternalLink, Trash2, Calendar, Pencil, Search, MessageSquare } from 'lucide-react';
+import { Buyer, BuyBox, BuyerProject, ConversationTrackerEntry, Deal, User as UserType } from '../../types';
 import { doesProjectMatchQuery } from '../../shared/compProjectMatching.mjs';
 import { formatPhoneNumber, getLogTimestamp, parseNumberFromCurrency, formatCurrency, calculateDaysRemaining, serverFunctions, processPhotoUrl, loadGoogleMapsScript } from '../../services/utils';
 import { COUNTIES, SUB_MARKETS, ATLANTA_NEIGHBORHOODS, GOOGLE_MAPS_API_KEY } from '../../constants';
@@ -9,6 +9,105 @@ import { ModalFooter, NavigationArrows, UnsavedChangesModal } from '../Shared/Mo
 import { useAutoSave, SavedNotification } from '../Shared/AutoSave';
 import { DealMatchModal } from './DealMatchModal';
 import { BuyerTargetMap } from './BuyerTargetMap';
+
+const BUYER_TEXT_MESSAGE_LOG_MESSAGE = 'I sent a text message to the buyer';
+const BUYER_PHONE_CALL_LOG_MESSAGE = 'I called the buyer';
+const BUYER_CONVERSATION_LOG_MESSAGE = 'I had a conversation live with the buyer';
+
+const formatBuyerTrackerEstTimestamp = (val?: string | null): string => {
+    const parsed = val ? new Date(val) : new Date();
+    if (Number.isNaN(parsed.getTime())) return String(val || '');
+    return parsed.toLocaleString('en-US', {
+        timeZone: 'America/New_York',
+        month: '2-digit',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZoneName: 'short',
+    });
+};
+
+const normalizeBuyerTrackerLogs = (
+    raw: unknown,
+    fallbackMessage: string,
+    legacyPrefix: string
+): ConversationTrackerEntry[] => {
+    if (!raw) return [];
+    let parsed: any = raw;
+    if (typeof parsed === 'string') {
+        try {
+            parsed = JSON.parse(parsed);
+        } catch {
+            const trimmed = parsed.trim();
+            return trimmed ? [{ message: trimmed, loggedAt: '', loggedAtEst: '' }] : [];
+        }
+    }
+    const items = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)
+            ? parsed.entries
+            : [];
+    const normalized: ConversationTrackerEntry[] = [];
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (typeof item === 'string') {
+            const trimmed = item.trim();
+            if (trimmed) {
+                normalized.push({ id: `${legacyPrefix}-${i}`, message: trimmed, loggedAt: '', loggedAtEst: '' });
+            }
+            continue;
+        }
+        if (!item || typeof item !== 'object') continue;
+        const message =
+            typeof item.message === 'string' && item.message.trim()
+                ? item.message.trim()
+                : typeof item.text === 'string' && item.text.trim()
+                    ? item.text.trim()
+                    : fallbackMessage;
+        const loggedAt =
+            typeof item.loggedAt === 'string'
+                ? item.loggedAt
+                : typeof item.timestamp === 'string'
+                    ? item.timestamp
+                    : typeof item.dateTime === 'string'
+                        ? item.dateTime
+                        : '';
+        const loggedAtEst =
+            typeof item.loggedAtEst === 'string' && item.loggedAtEst.trim()
+                ? item.loggedAtEst.trim()
+                : loggedAt
+                    ? formatBuyerTrackerEstTimestamp(loggedAt)
+                    : '';
+        const buyerName =
+            typeof item.buyerName === 'string' && item.buyerName.trim()
+                ? item.buyerName.trim()
+                : typeof item.ownerName === 'string' && item.ownerName.trim()
+                    ? item.ownerName.trim()
+                    : undefined;
+        const buyerPhoneNumber =
+            typeof item.buyerPhoneNumber === 'string' && item.buyerPhoneNumber.trim()
+                ? item.buyerPhoneNumber.trim()
+                : typeof item.ownerPhoneNumber === 'string' && item.ownerPhoneNumber.trim()
+                    ? item.ownerPhoneNumber.trim()
+                    : typeof item.phoneNumber === 'string' && item.phoneNumber.trim()
+                        ? item.phoneNumber.trim()
+                        : undefined;
+        normalized.push({
+            ...(typeof item.id === 'string' && item.id ? { id: item.id } : {}),
+            message,
+            loggedAt,
+            loggedAtEst,
+            ...(typeof item.loggedBy === 'string' && item.loggedBy.trim()
+                ? { loggedBy: item.loggedBy.trim() }
+                : {}),
+            ...(buyerName ? { buyerName } : {}),
+            ...(buyerPhoneNumber ? { buyerPhoneNumber } : {}),
+        });
+    }
+    return normalized;
+};
 
 interface EditBuyerModalProps {
     buyer: Buyer;
@@ -45,7 +144,22 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
             website: b.website || '',
             socialMedia: smText,
             socialMediaLinks: smLinks,
-            projectTracker: Array.isArray(b.projectTracker) ? b.projectTracker : []
+            projectTracker: Array.isArray(b.projectTracker) ? b.projectTracker : [],
+            textMessageTracker: normalizeBuyerTrackerLogs(
+                b.textMessageTracker ?? (b as any)['Text Message Tracker'],
+                BUYER_TEXT_MESSAGE_LOG_MESSAGE,
+                'buyer-sms'
+            ),
+            phoneCallTracker: normalizeBuyerTrackerLogs(
+                b.phoneCallTracker ?? (b as any)['Phone Call Tracker'],
+                BUYER_PHONE_CALL_LOG_MESSAGE,
+                'buyer-call'
+            ),
+            conversationTracker: normalizeBuyerTrackerLogs(
+                b.conversationTracker ?? (b as any)['Conversation Tracker'],
+                BUYER_CONVERSATION_LOG_MESSAGE,
+                'buyer-conv'
+            ),
         };
     }, []);
 
@@ -67,6 +181,10 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
     const [tempPhone, setTempPhone] = useState("");
     const [showDealMatcher, setShowDealMatcher] = useState(false);
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+    const [isLoggingTextMessage, setIsLoggingTextMessage] = useState(false);
+    const [isLoggingPhoneCall, setIsLoggingPhoneCall] = useState(false);
+    const [isLoggingConversation, setIsLoggingConversation] = useState(false);
+    const [trackerError, setTrackerError] = useState<string | null>(null);
     
     // Save Logic States
     const initialBuyerJson = useRef(JSON.stringify(getInitialBuyerData(buyer)));
@@ -126,6 +244,10 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         setProjectSoldDate('');
         setProjectSearchQuery('');
         setEditingProject(null);
+        setTrackerError(null);
+        setIsLoggingTextMessage(false);
+        setIsLoggingPhoneCall(false);
+        setIsLoggingConversation(false);
     }, [buyer.id, getInitialBuyerData]);
 
     const { triggerSave, showSavedNotification, setShowSavedNotification, showErrorNotification, errorMessage,  handleAutoSave: hookHandleAutoSave } = useAutoSave({
@@ -161,6 +283,73 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         initialBuyerJson.current = JSON.stringify(newData);
         setShowSavedNotification(true);
         setTimeout(() => setShowSavedNotification(false), 1000);
+    };
+
+    const handleLogBuyerTracker = async (kind: 'text' | 'call' | 'conversation') => {
+        setTrackerError(null);
+        const nowIso = new Date().toISOString();
+        const loggedBy = currentUser?.name?.trim() || currentUser?.email?.trim() || 'User';
+        const buyerName = (formDataRef.current.name || formDataRef.current.companyName || '').trim() || null;
+        const buyerPhoneNumber = (formDataRef.current.phone || '').trim() || null;
+
+        const config =
+            kind === 'text'
+                ? {
+                      field: 'textMessageTracker' as const,
+                      prefix: 'buyer-sms',
+                      message: BUYER_TEXT_MESSAGE_LOG_MESSAGE,
+                      setBusy: setIsLoggingTextMessage,
+                  }
+                : kind === 'call'
+                  ? {
+                        field: 'phoneCallTracker' as const,
+                        prefix: 'buyer-call',
+                        message: BUYER_PHONE_CALL_LOG_MESSAGE,
+                        setBusy: setIsLoggingPhoneCall,
+                    }
+                  : {
+                        field: 'conversationTracker' as const,
+                        prefix: 'buyer-conv',
+                        message: BUYER_CONVERSATION_LOG_MESSAGE,
+                        setBusy: setIsLoggingConversation,
+                    };
+
+        const newEntry: ConversationTrackerEntry = {
+            id: `${config.prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            message: config.message,
+            loggedAt: nowIso,
+            loggedAtEst: formatBuyerTrackerEstTimestamp(nowIso),
+            loggedBy,
+            buyerName,
+            buyerPhoneNumber,
+        };
+
+        const currentEntries = Array.isArray(formDataRef.current[config.field])
+            ? (formDataRef.current[config.field] as ConversationTrackerEntry[])
+            : [];
+        const nextEntries = [newEntry, ...currentEntries];
+        const newData: Buyer = {
+            ...formDataRef.current,
+            [config.field]: nextEntries,
+        };
+
+        setFormData(newData);
+
+        if (isNewEntry && !(formDataRef.current.name || '').trim()) {
+            return;
+        }
+
+        config.setBusy(true);
+        try {
+            await Promise.resolve(onSave(newData, false));
+            initialBuyerJson.current = JSON.stringify(newData);
+            setShowSavedNotification(true);
+            setTimeout(() => setShowSavedNotification(false), 1000);
+        } catch (err: any) {
+            setTrackerError(err?.message || 'Failed to save tracker log.');
+        } finally {
+            config.setBusy(false);
+        }
     };
 
     const getLastContactText = () => {
@@ -1029,6 +1218,106 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                                             </span>
                                         </div>
                                     </div>
+                                </div>
+                                <div className="space-y-3 pt-1">
+                                    {trackerError && (
+                                        <div className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2.5 py-1.5">
+                                            {trackerError}
+                                        </div>
+                                    )}
+                                    {(
+                                        [
+                                            {
+                                                key: 'text',
+                                                title: 'Text Message Tracker',
+                                                buttonLabel: 'Log Text Message',
+                                                emptyLabel: 'No text messages logged yet.',
+                                                entries: formData.textMessageTracker || [],
+                                                isBusy: isLoggingTextMessage,
+                                                Icon: MessageSquare,
+                                            },
+                                            {
+                                                key: 'call',
+                                                title: 'Phone Call Tracker',
+                                                buttonLabel: 'Log Phone Call',
+                                                emptyLabel: 'No phone calls logged yet.',
+                                                entries: formData.phoneCallTracker || [],
+                                                isBusy: isLoggingPhoneCall,
+                                                Icon: Phone,
+                                            },
+                                            {
+                                                key: 'conversation',
+                                                title: 'Conversation Tracker',
+                                                buttonLabel: 'Log Conversation',
+                                                emptyLabel: 'No conversations logged yet.',
+                                                entries: formData.conversationTracker || [],
+                                                isBusy: isLoggingConversation,
+                                                Icon: MessageSquare,
+                                            },
+                                        ] as const
+                                    ).map((tracker) => {
+                                        const TrackerIcon = tracker.Icon;
+                                        return (
+                                            <div
+                                                key={tracker.key}
+                                                className="rounded-lg border border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-800/80 overflow-hidden flex flex-col min-w-0"
+                                            >
+                                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-gray-100/80 dark:bg-gray-900/60 border-b border-gray-200 dark:border-gray-700/70">
+                                                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 truncate">
+                                                        {tracker.title}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation}
+                                                        onClick={() => handleLogBuyerTracker(tracker.key)}
+                                                        className="px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 disabled:opacity-60 transition-colors shrink-0"
+                                                    >
+                                                        {tracker.isBusy ? (
+                                                            <Loader2 size={11} className="animate-spin shrink-0" />
+                                                        ) : (
+                                                            <TrackerIcon size={11} className="shrink-0" />
+                                                        )}
+                                                        <span>{tracker.buttonLabel}</span>
+                                                    </button>
+                                                </div>
+                                                <div className="h-[96px] overflow-y-auto px-2.5 py-1.5 divide-y divide-gray-100 dark:divide-gray-700/50">
+                                                    {tracker.entries.length === 0 ? (
+                                                        <div className="h-full flex items-center justify-center text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                                                            {tracker.emptyLabel}
+                                                        </div>
+                                                    ) : (
+                                                        tracker.entries.map((entry, idx) => {
+                                                            const metaParts = [
+                                                                entry.loggedBy ? `User: ${entry.loggedBy}` : null,
+                                                                entry.buyerName ? `Buyer: ${entry.buyerName}` : null,
+                                                                entry.buyerPhoneNumber || entry.phoneNumber || null,
+                                                            ].filter(Boolean);
+                                                            return (
+                                                                <div
+                                                                    key={entry.id || `${entry.loggedAt}-${idx}`}
+                                                                    className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                                                >
+                                                                    <div className="flex items-start justify-between gap-2 text-[10.5px] leading-tight">
+                                                                        <span className="text-gray-800 dark:text-gray-100 font-medium">
+                                                                            {entry.message}
+                                                                        </span>
+                                                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
+                                                                            {entry.loggedAtEst || formatBuyerTrackerEstTimestamp(entry.loggedAt)}
+                                                                        </span>
+                                                                    </div>
+                                                                    {metaParts.length > 0 && (
+                                                                        <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
+                                                                            {metaParts.join(' • ')}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
                         </section>

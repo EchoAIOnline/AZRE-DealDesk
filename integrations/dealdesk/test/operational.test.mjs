@@ -275,15 +275,32 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  await pg.exec(await readFile(new URL('../backend/013-offmarket-valuation-comparables.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../backend/017-offmarket-owner-interested.sql',import.meta.url),'utf8'));
  await pg.exec(await readFile(new URL('../backend/019-offmarket-phone-number-status.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../backend/020-offmarket-conversation-tracker.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../backend/021-offmarket-text-call-trackers-backfill.sql',import.meta.url),'utf8'));
  const phoneStatusSample={'Owner 1 Phone Number 1':{ownerNumber:1,ownerName:'Alex Owner',phoneField:'Owner 1 Phone Number 1',phoneNumber:'(404) 555-0101',status:'Phone Number Does Not Work'},'Owner 4 Phone Number 2':{ownerNumber:4,ownerName:'Pat Fourth',phoneField:'Owner 4 Phone Number 2',phoneNumber:'(404) 555-0402',status:'Wrong Phone Number'}};
- const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Owner Interested':true,'Text Message 2 Sent':true,'Called Owner Try 3':true,'Phone Number Status':phoneStatusSample,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
+ const smsSample=[{id:'sms-1',message:'I sent a text message to the owner',loggedAt:'2026-12-09T23:01:00.000Z',loggedAtEst:'12/09/2026, 6:01 PM EST',loggedBy:'Ashari Zakar',ownerName:'Alex Owner',ownerPhoneNumber:'(404) 555-0101'}];
+ const callSample=[{id:'call-1',message:'I called the owner',loggedAt:'2026-12-09T23:02:00.000Z',loggedAtEst:'12/09/2026, 6:02 PM EST',loggedBy:'Ashari Zakar',ownerName:'Alex Owner',ownerPhoneNumber:'(404) 555-0101'}];
+ const conversationSample=[{id:'conv-1',message:'I had a conversation live with the owner',loggedAt:'2026-12-09T23:03:00.000Z',loggedAtEst:'12/09/2026, 6:03 PM EST',loggedBy:'Ashari Zakar',ownerName:'Alex Owner',ownerPhoneNumber:'(404) 555-0101'}];
+ const omPost012=(await client.callTool({name:'create_off_market_property',arguments:{fields:{Address:'503 Post 012 Ln',City:'Atlanta',State:'GA','Owner Interested':true,'Text Message 2 Sent':true,'Called Owner Try 3':true,'DNC Status':false,'Phone Number Status':phoneStatusSample,'Text Message Tracker':smsSample,'Phone Call Tracker':callSample,'Conversation Tracker':conversationSample,'Renovation ARV':750000,'Renovation ARV Toggle':true,'Renovation Comparable 2':{sqft:2200,address:'202 Comp Way',saleDate:'04/01/2026',salePrice:750000}}}})).structuredContent.record;
  assert.equal(omPost012['Owner Interested'],true);
  assert.equal(omPost012['Text Message 2 Sent'],true);
  assert.equal(omPost012['Called Owner Try 3'],true);
+ assert.equal(omPost012['DNC Status'],false);
  assert.equal(omPost012['Phone Number Status']['Owner 1 Phone Number 1'].status,'Phone Number Does Not Work');
  assert.equal(omPost012['Phone Number Status']['Owner 4 Phone Number 2'].status,'Wrong Phone Number');
- const omPhoneStatusPatch=(await client.callTool({name:'update_off_market_property',arguments:{property_id:omPost012.id,expected_revision:omPost012._revision,fields:{'Phone Number Status':{'Owner 1 Phone Number 1':{ownerNumber:1,ownerName:'Alex Owner',phoneField:'Owner 1 Phone Number 1',phoneNumber:'(404) 555-0101',status:'Wrong Phone Number'}}}}})).structuredContent.record;
+ assert.equal(omPost012['Text Message Tracker'][0].loggedBy,'Ashari Zakar');
+ assert.equal(omPost012['Phone Call Tracker'][0].ownerName,'Alex Owner');
+ assert.equal(omPost012['Conversation Tracker'].length,1);
+ assert.equal(omPost012['Conversation Tracker'][0].message,'I had a conversation live with the owner');
+ assert.equal(omPost012['Conversation Tracker'][0].ownerPhoneNumber,'(404) 555-0101');
+ const dncIso='2026-12-09T23:09:00.000Z';
+ const omPhoneStatusPatch=(await client.callTool({name:'update_off_market_property',arguments:{property_id:omPost012.id,expected_revision:omPost012._revision,fields:{'DNC Status':true,'DNC Date and Time':dncIso,'Phone Number Status':{'Owner 1 Phone Number 1':{ownerNumber:1,ownerName:'Alex Owner',phoneField:'Owner 1 Phone Number 1',phoneNumber:'(404) 555-0101',status:'Wrong Phone Number'}},'Conversation Tracker':[{id:'conv-2',message:'I had a conversation live with the owner',loggedAt:'2026-12-09T23:10:00.000Z',loggedAtEst:'12/09/2026, 6:10 PM EST',loggedBy:'Ashari Zakar',ownerName:'Alex Owner',ownerPhoneNumber:'(404) 555-0101'},...conversationSample]}}})).structuredContent.record;
+ assert.equal(omPhoneStatusPatch['DNC Status'],true);
+ assert.equal(omPhoneStatusPatch['DNC Date and Time'],dncIso);
  assert.equal(omPhoneStatusPatch['Phone Number Status']['Owner 1 Phone Number 1'].status,'Wrong Phone Number');
+ assert.equal(omPhoneStatusPatch['Conversation Tracker'].length,2);
+ const omDncSearch=(await client.callTool({name:'search_off_market_properties',arguments:{filters:{'DNC Status':true,'DNC Date and Time':dncIso}}})).structuredContent;
+ assert.ok(omDncSearch.records.some(r=>r.id===omPost012.id));
  const invalidPhoneStatus=await client.callTool({name:'update_off_market_property',arguments:{property_id:omPost012.id,expected_revision:omPhoneStatusPatch._revision,fields:{'Phone Number Status':{'Owner 1 Phone Number 1':{status:'Invalid Status Value'}}}}});
  assert.equal(invalidPhoneStatus.isError,true);
  assert.equal(omPost012['Renovation ARV'],750000);
@@ -292,31 +309,32 @@ test('hosted transport exposes all 66 user-capability tools across all tables, d
  const omOwnerIntSearch=(await client.callTool({name:'search_off_market_properties',arguments:{filters:{'Owner Interested':true}}})).structuredContent;
  assert.ok(omOwnerIntSearch.records.some(r=>r.id===omPost012.id));
 
- // Pre-014 fallback: append-only OffMarketProperties Notes even when Supabase RPC hasn't run 014 yet
+ // Pre-014 fallback: newest-first OffMarketProperties Notes even when Supabase RPC hasn't run 014 yet
  await pg.query('UPDATE "OffMarketProperties" SET "Notes"=$1 WHERE id=$2',[JSON.stringify('Legacy UI plain-text seller note'),omPost012.id]);
  const pre014Req=randomUUID();
  const pre014Note=(await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Pre-014 fallback note',category:'Outreach',request_id:pre014Req}})).structuredContent;
  assert.equal(pre014Note.record.Notes.length,2);
- assert.equal(pre014Note.record.Notes[0],'Legacy UI plain-text seller note');
- assert.match(pre014Note.record.Notes[1],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Pre-014 fallback note/);
+ assert.match(pre014Note.record.Notes[0],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Pre-014 fallback note/);
+ assert.equal(pre014Note.record.Notes[1],'Legacy UI plain-text seller note');
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Pre-014 fallback note',category:'Outreach',request_id:pre014Req}})).structuredContent.replayed,true);
  await pg.query('INSERT INTO "OffMarketProperties"(id,"Address",organization_id) VALUES($1,$2,$3)',[509,'509 Foreign Org Ln','other']);
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
 
- // Apply 014 migration and verify native SQL RPC path as well
+ // Apply 014 + 022 migrations and verify native SQL RPC path prepends newest-first
  await pg.exec(await readFile(new URL('../backend/014-offmarket-notes.sql',import.meta.url),'utf8'));
+ await pg.exec(await readFile(new URL('../backend/022-offmarket-dnc-notes-and-trackers.sql',import.meta.url),'utf8'));
  const omNoteReq=randomUUID();
  const omNote1=(await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent;
  assert.equal(omNote1.record.Notes.length,3);
- assert.equal(omNote1.record.Notes[0],'Legacy UI plain-text seller note');
+ assert.match(omNote1.record.Notes[0],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Spoke with owner; open to \$285k cash/);
  assert.equal(omNote1.record.Notes[1],pre014Note.note);
- assert.match(omNote1.record.Notes[2],/ChatGPT \/ DealDesk Hosted \| \[Outreach\] Spoke with owner; open to \$285k cash/);
+ assert.equal(omNote1.record.Notes[2],'Legacy UI plain-text seller note');
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:omPost012.id,body:'Spoke with owner; open to $285k cash',category:'Outreach',request_id:omNoteReq}})).structuredContent.replayed,true);
  const omNote2=(await client.callTool({name:'create_note',arguments:{record_type:'OffMarketProperties',record_id:omPost012.id,text:'Follow-up call scheduled Friday'}})).structuredContent;
  assert.equal(omNote2.record.Notes.length,4);
- assert.equal(omNote2.record.Notes[0],'Legacy UI plain-text seller note');
- assert.equal(omNote2.record.Notes[2],omNote1.note);
- assert.match(omNote2.record.Notes[3],/Follow-up call scheduled Friday/);
+ assert.match(omNote2.record.Notes[0],/Follow-up call scheduled Friday/);
+ assert.equal(omNote2.record.Notes[1],omNote1.note);
+ assert.equal(omNote2.record.Notes[3],'Legacy UI plain-text seller note');
  assert.equal((await client.callTool({name:'add_off_market_note',arguments:{property_id:509,body:'Should fail'}})).isError,true);
 
  await client.callTool({name:'delete_off_market_property',arguments:{property_id:omPost012.id}});

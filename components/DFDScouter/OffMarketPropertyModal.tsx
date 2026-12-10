@@ -33,10 +33,11 @@ import {
   Edit3,
   TrendingUp,
   Ban,
+  Phone,
   PhoneOff,
   Flag,
 } from 'lucide-react';
-import { Comparable, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry } from '../../types';
+import { Comparable, ConversationTrackerEntry, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
@@ -257,15 +258,318 @@ const writeLocalDncTimestamp = (propertyId: number, ts: string | null) => {
   }
 };
 
+const formatNoteEstTimestamp = (val?: Date | string | null): string => {
+  const parsed = val ? (val instanceof Date ? val : new Date(val)) : new Date();
+  if (Number.isNaN(parsed.getTime())) return String(val || '');
+  return parsed.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  });
+};
+
+const parseOffMarketNotesList = (raw: unknown): string[] => {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => (typeof item === 'string' ? item.trim() : item != null ? JSON.stringify(item) : ''))
+      .filter(Boolean);
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .map((item) => (typeof item === 'string' ? item.trim() : item != null ? JSON.stringify(item) : ''))
+            .filter(Boolean);
+        }
+      } catch {
+        // Fall through to newline splitting
+      }
+    }
+    return trimmed
+      .split(/\r?\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+  }
+  return [JSON.stringify(raw)];
+};
+
+const formatStampedOffMarketNote = (body: string, userName: string, now: Date = new Date()): string => {
+  const cleanUser = userName.trim() || 'User';
+  const estStamp = formatNoteEstTimestamp(now);
+  return `${cleanUser} • ${estStamp} - ${body.trim()}`;
+};
+
+const parseDisplayOffMarketNote = (
+  entry: string
+): { stamp: string | null; body: string } => {
+  const trimmed = (entry || '').trim();
+  if (!trimmed) return { stamp: null, body: '' };
+
+  // Matches: "<User Name> • Dec 9, 2026, 7:48 PM EST - <Note body>"
+  const uiStampedMatch = trimmed.match(
+    /^(.+?)\s+•\s+([A-Za-z]{3}\s+\d{1,2},\s+\d{4},\s+\d{1,2}:\d{2}\s+(?:AM|PM)(?:\s+[A-Z]{2,5})?)\s+-\s+([\s\S]+)$/
+  );
+  if (uiStampedMatch) {
+    return {
+      stamp: `${uiStampedMatch[1].trim()} • ${uiStampedMatch[2].trim()}`,
+      body: uiStampedMatch[3].trim(),
+    };
+  }
+
+  // Matches MCP-appended ISO notes: "<ISO8601> | <Author> | <Note body>"
+  const isoPipeMatch = trimmed.match(
+    /^(\d{4}-\d{2}-\d{2}T[^\s|]+)\s*\|\s*([^|]+)\s*\|\s*([\s\S]+)$/
+  );
+  if (isoPipeMatch) {
+    const estStamp = formatNoteEstTimestamp(isoPipeMatch[1].trim());
+    return {
+      stamp: `${isoPipeMatch[2].trim()} • ${estStamp}`,
+      body: isoPipeMatch[3].trim(),
+    };
+  }
+
+  return { stamp: null, body: trimmed };
+};
+
+const TEXT_MESSAGE_LOG_MESSAGE = 'I sent a text message to the owner';
+const PHONE_CALL_LOG_MESSAGE = 'I called the owner';
+const CONVERSATION_LOG_MESSAGE = 'I had a conversation live with the owner';
+
+const formatConversationEstTimestamp = (val?: string | null): string => {
+  const parsed = val ? new Date(val) : new Date();
+  if (Number.isNaN(parsed.getTime())) return String(val || '');
+  return parsed.toLocaleString('en-US', {
+    timeZone: 'America/New_York',
+    month: '2-digit',
+    day: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZoneName: 'short',
+  });
+};
+
+const normalizeTrackerLogs = (
+  raw: unknown,
+  fallbackMessage: string,
+  legacyPrefix: string
+): ConversationTrackerEntry[] => {
+  if (!raw) return [];
+  let parsed: any = raw;
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      const trimmed = parsed.trim();
+      return trimmed
+        ? [{ message: trimmed, loggedAt: '', loggedAtEst: '' }]
+        : [];
+    }
+  }
+  const items = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)
+      ? parsed.entries
+      : [];
+  const normalized: ConversationTrackerEntry[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) {
+        normalized.push({ id: `${legacyPrefix}-${i}`, message: trimmed, loggedAt: '', loggedAtEst: '' });
+      }
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const message =
+      typeof item.message === 'string' && item.message.trim()
+        ? item.message.trim()
+        : typeof item.text === 'string' && item.text.trim()
+          ? item.text.trim()
+          : fallbackMessage;
+    const loggedAt =
+      typeof item.loggedAt === 'string'
+        ? item.loggedAt
+        : typeof item.timestamp === 'string'
+          ? item.timestamp
+          : typeof item.dateTime === 'string'
+            ? item.dateTime
+            : '';
+    const loggedAtEst =
+      typeof item.loggedAtEst === 'string' && item.loggedAtEst.trim()
+        ? item.loggedAtEst.trim()
+        : loggedAt
+          ? formatConversationEstTimestamp(loggedAt)
+          : '';
+    normalized.push({
+      ...(typeof item.id === 'string' && item.id ? { id: item.id } : {}),
+      message,
+      loggedAt,
+      loggedAtEst,
+      ...(typeof item.loggedBy === 'string' && item.loggedBy.trim()
+        ? { loggedBy: item.loggedBy.trim() }
+        : {}),
+      ...(typeof item.ownerName === 'string' && item.ownerName.trim()
+        ? { ownerName: item.ownerName.trim() }
+        : {}),
+      ...(typeof item.ownerPhoneNumber === 'string' && item.ownerPhoneNumber.trim()
+        ? { ownerPhoneNumber: item.ownerPhoneNumber.trim() }
+        : {}),
+    });
+  }
+  return normalized;
+};
+
+const mergeLegacyTriesIntoTrackerLogs = (
+  baseLogs: ConversationTrackerEntry[],
+  prop: OffMarketProperty | undefined,
+  kind: 'sms' | 'call'
+): ConversationTrackerEntry[] => {
+  if (!prop) return baseLogs;
+  const DEDUPE_MS = 2 * 60 * 1000;
+  const merged = [...baseLogs];
+  const existingIds = new Set(merged.map((e) => e.id).filter(Boolean) as string[]);
+  const existingTimes = merged
+    .map((e) => (e.loggedAt ? new Date(e.loggedAt).getTime() : NaN))
+    .filter((t) => Number.isFinite(t));
+
+  const legacyEntries: ConversationTrackerEntry[] = [];
+  for (const tryNum of [1, 2, 3] as const) {
+    const flag =
+      kind === 'sms'
+        ? prop[`Text Message ${tryNum} Sent`] === true
+        : prop[`Called Owner Try ${tryNum}`] === true;
+    const rawTs =
+      kind === 'sms'
+        ? prop[`TMS ${tryNum} Date and Time`]
+        : prop[`Called Try ${tryNum} Date and Time`];
+    const trimmedTs = typeof rawTs === 'string' ? rawTs.trim() : '';
+    if (!flag && !trimmedTs) continue;
+
+    const legacyId = kind === 'sms' ? `legacy-sms-try-${tryNum}` : `legacy-call-try-${tryNum}`;
+    const legacyPropId =
+      prop.id != null
+        ? kind === 'sms'
+          ? `legacy-sms-try-${prop.id}-${tryNum}`
+          : `legacy-call-try-${prop.id}-${tryNum}`
+        : null;
+    if (existingIds.has(legacyId) || (legacyPropId && existingIds.has(legacyPropId))) {
+      continue;
+    }
+
+    const parsedDate = trimmedTs ? new Date(trimmedTs) : null;
+    const ms = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.getTime() : NaN;
+    if (Number.isFinite(ms) && existingTimes.some((t) => Math.abs(t - ms) <= DEDUPE_MS)) {
+      continue;
+    }
+
+    const loggedAt = Number.isFinite(ms) ? parsedDate!.toISOString() : trimmedTs;
+    const loggedAtEst = Number.isFinite(ms) ? formatConversationEstTimestamp(loggedAt) : trimmedTs;
+    legacyEntries.push({
+      id: legacyId,
+      message: kind === 'sms' ? TEXT_MESSAGE_LOG_MESSAGE : PHONE_CALL_LOG_MESSAGE,
+      loggedAt,
+      loggedAtEst,
+    });
+  }
+
+  if (legacyEntries.length === 0) return merged;
+
+  const combined = [...merged, ...legacyEntries];
+  combined.sort((a, b) => {
+    const ta = a.loggedAt ? new Date(a.loggedAt).getTime() : NaN;
+    const tb = b.loggedAt ? new Date(b.loggedAt).getTime() : NaN;
+    const va = Number.isFinite(ta) ? ta : -Infinity;
+    const vb = Number.isFinite(tb) ? tb : -Infinity;
+    return vb - va;
+  });
+  return combined;
+};
+
+const normalizeTextMessageTrackerLogs = (
+  raw: unknown,
+  prop?: OffMarketProperty
+): ConversationTrackerEntry[] =>
+  mergeLegacyTriesIntoTrackerLogs(
+    normalizeTrackerLogs(raw, TEXT_MESSAGE_LOG_MESSAGE, 'sms-legacy'),
+    prop,
+    'sms'
+  );
+
+const normalizePhoneCallTrackerLogs = (
+  raw: unknown,
+  prop?: OffMarketProperty
+): ConversationTrackerEntry[] =>
+  mergeLegacyTriesIntoTrackerLogs(
+    normalizeTrackerLogs(raw, PHONE_CALL_LOG_MESSAGE, 'call-legacy'),
+    prop,
+    'call'
+  );
+
+const normalizeConversationTrackerLogs = (raw: unknown): ConversationTrackerEntry[] =>
+  normalizeTrackerLogs(raw, CONVERSATION_LOG_MESSAGE, 'conv-legacy');
+
 const PHONE_NUMBER_STATUS_OPTIONS: readonly PhoneNumberDecisionStatus[] = [
   'Phone Number Does Not Work',
   'Wrong Phone Number',
 ];
 
+const makePhoneStatusEntryKey = (
+  phoneFieldKey: string,
+  phoneNumber?: string | null
+): string => {
+  const trimmed = String(phoneNumber || '').trim();
+  return trimmed ? `${phoneFieldKey}::${trimmed}` : phoneFieldKey;
+};
+
+const normalizePhoneDigits = (raw?: string | null): string => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return digits.slice(1);
+  }
+  return digits;
+};
+
+const findDuplicatePhoneStatusEntry = (
+  phoneValue: string,
+  statusMap: Record<string, PhoneNumberStatusEntry>
+): PhoneNumberStatusEntry | null => {
+  const trimmed = phoneValue.trim();
+  if (!trimmed) return null;
+  const inputDigits = normalizePhoneDigits(trimmed);
+
+  for (const entry of Object.values(statusMap)) {
+    const entryPhone = (entry.phoneNumber ?? '').trim();
+    if (!entryPhone) continue;
+    const entryDigits = normalizePhoneDigits(entryPhone);
+    if (inputDigits.length >= 7 && entryDigits.length >= 7) {
+      if (inputDigits === entryDigits) {
+        return entry;
+      }
+    } else if (trimmed.toLowerCase() === entryPhone.toLowerCase()) {
+      return entry;
+    }
+  }
+  return null;
+};
+
 const parseOwnerPhoneFieldMeta = (
   fieldKey: string
 ): { ownerNumber: 1 | 2 | 3 | 4; phoneSlot: number } | null => {
-  const match = String(fieldKey || '').match(/^Owner\s+([1-4])\s+Phone\s+Number\s+(\d+)$/i);
+  const baseKey = String(fieldKey || '').split('::')[0];
+  const match = baseKey.match(/^Owner\s+([1-4])\s+Phone\s+Number\s+(\d+)$/i);
   if (!match) return null;
   return {
     ownerNumber: Number(match[1]) as 1 | 2 | 3 | 4,
@@ -286,14 +590,15 @@ const normalizePhoneNumberStatusMap = (
     }
   }
   const result: Record<string, PhoneNumberStatusEntry> = {};
-  const assignEntry = (fieldKey: string, val: any) => {
-    const meta = parseOwnerPhoneFieldMeta(fieldKey);
+  const assignEntry = (mapKey: string, val: any) => {
+    const baseKey = String(mapKey || '').split('::')[0];
+    const meta = parseOwnerPhoneFieldMeta(baseKey);
     if (typeof val === 'string') {
       if (val === 'Phone Number Does Not Work' || val === 'Wrong Phone Number') {
-        result[fieldKey] = {
+        result[mapKey] = {
           ownerNumber: meta?.ownerNumber || 1,
           ownerName: null,
-          phoneField: fieldKey,
+          phoneField: baseKey,
           phoneNumber: null,
           status: val,
           updatedAt: null,
@@ -307,16 +612,21 @@ const normalizePhoneNumberStatusMap = (
     const resolvedField =
       typeof val.phoneField === 'string' && val.phoneField.trim()
         ? val.phoneField.trim()
-        : fieldKey;
+        : baseKey;
     const resolvedMeta = parseOwnerPhoneFieldMeta(resolvedField) || meta;
     const ownerNum = ([1, 2, 3, 4].includes(Number(val.ownerNumber))
       ? Number(val.ownerNumber)
       : resolvedMeta?.ownerNumber || 1) as 1 | 2 | 3 | 4;
-    result[resolvedField] = {
+    const resolvedPhone = typeof val.phoneNumber === 'string' ? val.phoneNumber : null;
+    const finalKey =
+      mapKey && mapKey.trim()
+        ? mapKey
+        : makePhoneStatusEntryKey(resolvedField, resolvedPhone);
+    result[finalKey] = {
       ownerNumber: ownerNum,
       ownerName: typeof val.ownerName === 'string' ? val.ownerName : null,
       phoneField: resolvedField,
-      phoneNumber: typeof val.phoneNumber === 'string' ? val.phoneNumber : null,
+      phoneNumber: resolvedPhone,
       status,
       updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : null,
     };
@@ -325,7 +635,8 @@ const normalizePhoneNumberStatusMap = (
   if (Array.isArray(parsed)) {
     for (const item of parsed) {
       if (item && typeof item === 'object' && typeof (item as any).phoneField === 'string') {
-        assignEntry((item as any).phoneField, item);
+        const key = makePhoneStatusEntryKey((item as any).phoneField, (item as any).phoneNumber);
+        assignEntry(key, item);
       }
     }
     return result;
@@ -622,9 +933,7 @@ const SECTIONS: SectionDef[] = [
     id: 'notes',
     title: 'Notes',
     icon: <StickyNote size={14} />,
-    fields: [
-      { key: 'Notes', label: 'Notes', type: 'textarea', colSpan: 3 },
-    ],
+    fields: [],
   },
   {
     id: 'metadata',
@@ -674,34 +983,21 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   const isNewProperty = !property.id || property.id <= 0;
   const justSavedRef = useRef(false);
   const [selectedOwner, setSelectedOwner] = useState<1 | 2 | 3 | 4>(1);
+  const [selectedPhoneSlot, setSelectedPhoneSlot] = useState<1 | 2 | 3 | 4>(1);
   const [selectedTemplate, setSelectedTemplate] = useState<TemplateKey>('Text Template 1');
   const [templatesConfig, setTemplatesConfig] = useState<TextMessageTemplatesConfig>(() => ({
     ...DEFAULT_TEXT_MESSAGE_TEMPLATES,
     ...(initialTemplates || {}),
   }));
   const [textMessageText, setTextMessageText] = useState('');
-  const [textSentStates, setTextSentStates] = useState<[boolean, boolean, boolean]>([
-    property['Text Message 1 Sent'] === true,
-    property['Text Message 2 Sent'] === true,
-    property['Text Message 3 Sent'] === true,
-  ]);
-  const [tmsDateTimes, setTmsDateTimes] = useState<[string | null, string | null, string | null]>([
-    property['TMS 1 Date and Time'] ?? null,
-    property['TMS 2 Date and Time'] ?? null,
-    property['TMS 3 Date and Time'] ?? null,
-  ]);
-  const [markingTextTry, setMarkingTextTry] = useState<1 | 2 | 3 | null>(null);
-  const [calledStates, setCalledStates] = useState<[boolean, boolean, boolean]>([
-    property['Called Owner Try 1'] === true,
-    property['Called Owner Try 2'] === true,
-    property['Called Owner Try 3'] === true,
-  ]);
-  const [calledDateTimes, setCalledDateTimes] = useState<[string | null, string | null, string | null]>([
-    property['Called Try 1 Date and Time'] ?? null,
-    property['Called Try 2 Date and Time'] ?? null,
-    property['Called Try 3 Date and Time'] ?? null,
-  ]);
-  const [markingCalledTry, setMarkingCalledTry] = useState<1 | 2 | 3 | null>(null);
+  const [textMessageLogs, setTextMessageLogs] = useState<ConversationTrackerEntry[]>(() =>
+    normalizeTextMessageTrackerLogs(property['Text Message Tracker'], property)
+  );
+  const [isLoggingTextMessage, setIsLoggingTextMessage] = useState(false);
+  const [phoneCallLogs, setPhoneCallLogs] = useState<ConversationTrackerEntry[]>(() =>
+    normalizePhoneCallTrackerLogs(property['Phone Call Tracker'], property)
+  );
+  const [isLoggingPhoneCall, setIsLoggingPhoneCall] = useState(false);
   const [dncStatus, setDncStatus] = useState<boolean>(() => property['DNC Status'] === true);
   const [dncDateTime, setDncDateTime] = useState<string | null>(() => {
     const tsCol = resolveDncTimestampColumn(property as Record<string, any>);
@@ -711,6 +1007,18 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     return property['DNC Status'] === true && property.id ? readLocalDncTimestamp(property.id) : null;
   });
   const [isMarkingDnc, setIsMarkingDnc] = useState(false);
+  const [conversationLogs, setConversationLogs] = useState<ConversationTrackerEntry[]>(() =>
+    normalizeConversationTrackerLogs(property['Conversation Tracker'])
+  );
+  const [isLoggingConversation, setIsLoggingConversation] = useState(false);
+  const [noteEntries, setNoteEntries] = useState<string[]>(() =>
+    parseOffMarketNotesList(property['Notes'])
+  );
+  const [newNoteText, setNewNoteText] = useState('');
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [editingNoteIndex, setEditingNoteIndex] = useState<number | null>(null);
+  const [editNoteDraft, setEditNoteDraft] = useState('');
+  const [notesError, setNotesError] = useState<string | null>(null);
   const [phoneNumberStatusMap, setPhoneNumberStatusMap] = useState<
     Record<string, PhoneNumberStatusEntry>
   >(() => normalizePhoneNumberStatusMap(property['Phone Number Status']));
@@ -830,14 +1138,6 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           initial[f.key] = formatDollarInput(val);
         } else if (f.type === 'date') {
           initial[f.key] = normalizeToIsoDate(val) ?? '';
-        } else if (f.key === 'Notes') {
-          if (typeof val === 'string') {
-            initial[f.key] = val;
-          } else if (Array.isArray(val)) {
-            initial[f.key] = val.join('\n');
-          } else {
-            initial[f.key] = JSON.stringify(val);
-          }
         } else if (f.key === 'Lot (Square Feet)') {
           initial[f.key] = formatDollarInput(val);
         } else {
@@ -905,26 +1205,6 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     const isSamePropertyUpdate = prevPropertyIdRef.current === property.id;
     prevPropertyIdRef.current = property.id;
 
-    setTextSentStates([
-      property['Text Message 1 Sent'] === true,
-      property['Text Message 2 Sent'] === true,
-      property['Text Message 3 Sent'] === true,
-    ]);
-    setTmsDateTimes([
-      property['TMS 1 Date and Time'] ?? null,
-      property['TMS 2 Date and Time'] ?? null,
-      property['TMS 3 Date and Time'] ?? null,
-    ]);
-    setCalledStates([
-      property['Called Owner Try 1'] === true,
-      property['Called Owner Try 2'] === true,
-      property['Called Owner Try 3'] === true,
-    ]);
-    setCalledDateTimes([
-      property['Called Try 1 Date and Time'] ?? null,
-      property['Called Try 2 Date and Time'] ?? null,
-      property['Called Try 3 Date and Time'] ?? null,
-    ]);
     const nextDnc = property['DNC Status'] === true;
     const dncTsCol = resolveDncTimestampColumn(property as Record<string, any>);
     const nextDncTs = normalizeDncDateTimeValue(
@@ -932,6 +1212,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     );
     setDncStatus(nextDnc);
     setDncDateTime(nextDnc ? (nextDncTs || (property.id ? readLocalDncTimestamp(property.id) : null)) : null);
+    setTextMessageLogs(normalizeTextMessageTrackerLogs(property['Text Message Tracker'], property));
+    setPhoneCallLogs(normalizePhoneCallTrackerLogs(property['Phone Call Tracker'], property));
+    setConversationLogs(normalizeConversationTrackerLogs(property['Conversation Tracker']));
+    setNoteEntries(parseOffMarketNotesList(property['Notes']));
     setPhoneNumberStatusMap(normalizePhoneNumberStatusMap(property['Phone Number Status']));
 
     const nextRenoComps: [Comparable | null, Comparable | null, Comparable | null] = [
@@ -954,6 +1238,18 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       setFormState(initial);
       setTemplatesConfig(resolvedTemplates);
       setSelectedOwner(nextOwner);
+      setSelectedPhoneSlot(() => {
+        for (const slot of [1, 2, 3, 4] as const) {
+          const phoneKey = `Owner ${nextOwner} Phone Number ${slot}`;
+          const rawPropVal = (property as Record<string, any>)[phoneKey];
+          const val =
+            slot <= 3
+              ? (initial[phoneKey] ?? '').trim()
+              : String(initial[phoneKey] ?? rawPropVal ?? '').trim();
+          if (val) return slot;
+        }
+        return 1;
+      });
       setSelectedTemplate(nextTemplate);
       setTextMessageText(initialGeneratedText);
       setRenovationComps(nextRenoComps);
@@ -972,6 +1268,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       setNewConstructionARVToggle(nextNewToggle);
       setCompsError(null);
       setTextGeneratorError(null);
+      setNotesError(null);
+      setNewNoteText('');
+      setEditingNoteIndex(null);
+      setEditNoteDraft('');
       setPhoneStatusError(null);
       setOpenPhoneStatusMenu(null);
       setIsTemplateModalOpen(false);
@@ -1057,8 +1357,31 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }, 1500);
   };
 
+  const getOwnerPhoneValue = (
+    ownerNum: 1 | 2 | 3 | 4,
+    phoneSlot: 1 | 2 | 3 | 4,
+    stateMap: Record<string, string> = formState
+  ): string => {
+    const phoneKey = `Owner ${ownerNum} Phone Number ${phoneSlot}`;
+    const rawPropVal = (property as Record<string, any>)[phoneKey];
+    return phoneSlot <= 3
+      ? (stateMap[phoneKey] ?? '').trim()
+      : String(stateMap[phoneKey] ?? rawPropVal ?? '').trim();
+  };
+
+  const resolveFirstPopulatedPhoneSlot = (
+    ownerNum: 1 | 2 | 3 | 4,
+    stateMap: Record<string, string> = formState
+  ): 1 | 2 | 3 | 4 => {
+    for (const slot of [1, 2, 3, 4] as const) {
+      if (getOwnerPhoneValue(ownerNum, slot, stateMap)) return slot;
+    }
+    return 1;
+  };
+
   const handleSelectOwnerForText = (ownerNum: 1 | 2 | 3 | 4) => {
     setSelectedOwner(ownerNum);
+    setSelectedPhoneSlot(resolveFirstPopulatedPhoneSlot(ownerNum, formState));
     const generated = renderTextMessageTemplate(
       templatesConfig[selectedTemplate],
       buildTemplateContext(ownerNum, formState)
@@ -1077,29 +1400,44 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     if (saveSuccess) setSaveSuccess(false);
   };
 
-  const handleMarkTextMessageSent = async (tryNum: 1 | 2 | 3) => {
-    const colName = `Text Message ${tryNum} Sent` as const;
-    const tsColName = `TMS ${tryNum} Date and Time` as const;
+  const buildTrackerActorContext = () => {
+    const loggedBy = (currentUser?.name || currentUser?.email || '').trim() || null;
+    const ownerName = buildOwnerDisplayName(selectedOwner, formState);
+    const directPhone = getOwnerPhoneValue(selectedOwner, selectedPhoneSlot);
+    const fallbackSlot = resolveFirstPopulatedPhoneSlot(selectedOwner);
+    const fallbackPhone = getOwnerPhoneValue(selectedOwner, fallbackSlot);
+    const ownerPhoneNumber = (directPhone || fallbackPhone || '').trim() || null;
+    return { loggedBy, ownerName, ownerPhoneNumber };
+  };
+
+  const handleLogTextMessage = async () => {
+    setTextGeneratorError(null);
+    const nowIso = new Date().toISOString();
+    const { loggedBy, ownerName, ownerPhoneNumber } = buildTrackerActorContext();
+    const newEntry: ConversationTrackerEntry = {
+      id: `sms-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: TEXT_MESSAGE_LOG_MESSAGE,
+      loggedAt: nowIso,
+      loggedAtEst: formatConversationEstTimestamp(nowIso),
+      loggedBy,
+      ownerName,
+      ownerPhoneNumber,
+    };
+    const nextLogs = [newEntry, ...textMessageLogs];
+
     if (isNewProperty) {
-      setTextGeneratorError(`Please click Save first before marking ${colName}.`);
+      setTextMessageLogs(nextLogs);
+      if (saveSuccess) setSaveSuccess(false);
       return;
     }
-    setMarkingTextTry(tryNum);
-    setTextGeneratorError(null);
-    const nextSent = !textSentStates[tryNum - 1];
-    const nextStates: [boolean, boolean, boolean] = [...textSentStates] as [boolean, boolean, boolean];
-    nextStates[tryNum - 1] = nextSent;
-    const nextTimestamp = nextSent ? new Date().toISOString() : null;
+
+    setIsLoggingTextMessage(true);
     try {
       const nextGeneratorVal = textMessageText.trim() === '' ? null : textMessageText;
       const updatePayload: Record<string, any> = {
-        [colName]: nextSent,
-        [tsColName]: nextTimestamp,
+        'Text Message Tracker': nextLogs,
+        'Text Message Generator': nextGeneratorVal,
       };
-      if (nextSent) {
-        updatePayload['Text Message Generator'] = nextGeneratorVal;
-      }
-
       const { data, error } = await supabase
         .from('OffMarketProperties')
         .update(updatePayload)
@@ -1108,90 +1446,83 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         .single();
 
       if (error) {
-        throw new Error(error.message || `Failed to update ${colName} in Supabase.`);
+        throw new Error(error.message || 'Failed to save Text Message Tracker log in Supabase.');
       }
 
       const saved = (data as OffMarketProperty) || {
         ...property,
         ...updatePayload,
       };
-      const resolvedTs = saved[tsColName] ?? nextTimestamp;
-      setTextSentStates(nextStates);
-      setTmsDateTimes((prev) => {
-        const next: [string | null, string | null, string | null] = [...prev];
-        next[tryNum - 1] = resolvedTs;
-        return next;
-      });
-      if (nextSent) {
-        const displayAddr = formState['Address'] || property['Address'] || `Property #${property.id}`;
-        activityLogService.logActivity(
-          currentUser,
-          'OWNER_TEXT_SENT',
-          'OFF_MARKET_PROPERTY',
-          String(property.id),
-          `Sent text message ${tryNum} to owner for ${displayAddr}`,
-          {
-            propertyId: property.id,
-            textTry: tryNum,
-            tmsDateTime: resolvedTs,
-          },
-          displayAddr
-        );
-      }
+      setTextMessageLogs(
+        normalizeTextMessageTrackerLogs(saved['Text Message Tracker'] ?? nextLogs, saved)
+      );
+      const displayAddr = formState['Address'] || property['Address'] || `Property #${property.id}`;
+      activityLogService.logActivity(
+        currentUser,
+        'OWNER_TEXT_SENT',
+        'OFF_MARKET_PROPERTY',
+        String(property.id),
+        `Sent text message to owner for ${displayAddr}`,
+        {
+          propertyId: property.id,
+          tmsDateTime: nowIso,
+        },
+        displayAddr
+      );
       onPropertyUpdated?.(saved);
     } catch (err: any) {
-      setTextGeneratorError(err?.message || `Failed to update ${colName}.`);
+      setTextGeneratorError(err?.message || 'Failed to log text message.');
     } finally {
-      setMarkingTextTry(null);
+      setIsLoggingTextMessage(false);
     }
   };
 
-  const handleMarkCalled = async (tryNum: 1 | 2 | 3) => {
-    const colName = `Called Owner Try ${tryNum}` as const;
-    const tsColName = `Called Try ${tryNum} Date and Time` as const;
+  const handleLogPhoneCall = async () => {
+    setTextGeneratorError(null);
+    const nowIso = new Date().toISOString();
+    const { loggedBy, ownerName, ownerPhoneNumber } = buildTrackerActorContext();
+    const newEntry: ConversationTrackerEntry = {
+      id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: PHONE_CALL_LOG_MESSAGE,
+      loggedAt: nowIso,
+      loggedAtEst: formatConversationEstTimestamp(nowIso),
+      loggedBy,
+      ownerName,
+      ownerPhoneNumber,
+    };
+    const nextLogs = [newEntry, ...phoneCallLogs];
+
     if (isNewProperty) {
-      setTextGeneratorError(`Please click Save first before marking Called - Try ${tryNum}.`);
+      setPhoneCallLogs(nextLogs);
+      if (saveSuccess) setSaveSuccess(false);
       return;
     }
-    setMarkingCalledTry(tryNum);
-    setTextGeneratorError(null);
-    const nextCalled = !calledStates[tryNum - 1];
-    const nextStates: [boolean, boolean, boolean] = [...calledStates] as [boolean, boolean, boolean];
-    nextStates[tryNum - 1] = nextCalled;
-    const nextTimestamp = nextCalled ? new Date().toISOString() : null;
-    try {
-      const updatePayload: Record<string, any> = {
-        [colName]: nextCalled,
-        [tsColName]: nextTimestamp,
-      };
 
+    setIsLoggingPhoneCall(true);
+    try {
       const { data, error } = await supabase
         .from('OffMarketProperties')
-        .update(updatePayload)
+        .update({ 'Phone Call Tracker': nextLogs })
         .eq('id', property.id)
         .select()
         .single();
 
       if (error) {
-        throw new Error(error.message || `Failed to update ${colName} in Supabase.`);
+        throw new Error(error.message || 'Failed to save Phone Call Tracker log in Supabase.');
       }
 
       const saved = (data as OffMarketProperty) || {
         ...property,
-        ...updatePayload,
+        'Phone Call Tracker': nextLogs,
       };
-      const resolvedTs = saved[tsColName] ?? nextTimestamp;
-      setCalledStates(nextStates);
-      setCalledDateTimes((prev) => {
-        const next: [string | null, string | null, string | null] = [...prev];
-        next[tryNum - 1] = resolvedTs;
-        return next;
-      });
+      setPhoneCallLogs(
+        normalizePhoneCallTrackerLogs(saved['Phone Call Tracker'] ?? nextLogs, saved)
+      );
       onPropertyUpdated?.(saved);
     } catch (err: any) {
-      setTextGeneratorError(err?.message || `Failed to update ${colName}.`);
+      setTextGeneratorError(err?.message || 'Failed to log phone call.');
     } finally {
-      setMarkingCalledTry(null);
+      setIsLoggingPhoneCall(false);
     }
   };
 
@@ -1260,6 +1591,132 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }
   };
 
+  const handleLogConversation = async () => {
+    setTextGeneratorError(null);
+    const nowIso = new Date().toISOString();
+    const { loggedBy, ownerName, ownerPhoneNumber } = buildTrackerActorContext();
+    const newEntry: ConversationTrackerEntry = {
+      id: `conv-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: CONVERSATION_LOG_MESSAGE,
+      loggedAt: nowIso,
+      loggedAtEst: formatConversationEstTimestamp(nowIso),
+      loggedBy,
+      ownerName,
+      ownerPhoneNumber,
+    };
+    const nextLogs = [newEntry, ...conversationLogs];
+
+    if (isNewProperty) {
+      setConversationLogs(nextLogs);
+      if (saveSuccess) setSaveSuccess(false);
+      return;
+    }
+
+    setIsLoggingConversation(true);
+    try {
+      const { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update({ 'Conversation Tracker': nextLogs })
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'Failed to save Conversation Tracker log in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        'Conversation Tracker': nextLogs,
+      };
+      setConversationLogs(
+        normalizeConversationTrackerLogs(saved['Conversation Tracker'] ?? nextLogs)
+      );
+      onPropertyUpdated?.(saved);
+    } catch (err: any) {
+      setTextGeneratorError(err?.message || 'Failed to log conversation.');
+    } finally {
+      setIsLoggingConversation(false);
+    }
+  };
+
+  const persistNotesUpdate = async (nextNotes: string[]): Promise<boolean> => {
+    setNotesError(null);
+    const dbNotes = nextNotes.length > 0 ? nextNotes : null;
+
+    if (isNewProperty) {
+      setNoteEntries(nextNotes);
+      if (saveSuccess) setSaveSuccess(false);
+      return true;
+    }
+
+    setIsSavingNote(true);
+    try {
+      const { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update({ Notes: dbNotes })
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'Failed to update Notes in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || { ...property, Notes: dbNotes };
+      setNoteEntries(parseOffMarketNotesList(saved['Notes'] ?? nextNotes));
+      onPropertyUpdated?.(saved);
+      return true;
+    } catch (err: any) {
+      setNotesError(err?.message || 'Failed to save note.');
+      return false;
+    } finally {
+      setIsSavingNote(false);
+    }
+  };
+
+  const handleAddNoteEntry = async () => {
+    const trimmed = newNoteText.trim();
+    if (!trimmed || isSavingNote) return;
+
+    const userName = (currentUser?.name || currentUser?.email || 'User').trim();
+    const stamped = formatStampedOffMarketNote(trimmed, userName);
+    const nextNotes = [stamped, ...noteEntries];
+
+    const ok = await persistNotesUpdate(nextNotes);
+    if (ok) {
+      setNewNoteText('');
+    }
+  };
+
+  const handleSaveNoteEdit = async (index: number) => {
+    const trimmed = editNoteDraft.trim();
+    if (!trimmed || isSavingNote) return;
+
+    const existing = noteEntries[index] ?? '';
+    const parsedExisting = parseDisplayOffMarketNote(existing);
+    const updatedEntry = parsedExisting.stamp
+      ? `${parsedExisting.stamp} - ${trimmed}`
+      : trimmed;
+
+    const nextNotes = noteEntries.map((item, idx) => (idx === index ? updatedEntry : item));
+    const ok = await persistNotesUpdate(nextNotes);
+    if (ok) {
+      setEditingNoteIndex(null);
+      setEditNoteDraft('');
+    }
+  };
+
+  const handleDeleteNoteEntry = async (index: number) => {
+    if (isSavingNote) return;
+    const nextNotes = noteEntries.filter((_, idx) => idx !== index);
+    const ok = await persistNotesUpdate(nextNotes);
+    if (ok && editingNoteIndex === index) {
+      setEditingNoteIndex(null);
+      setEditNoteDraft('');
+    }
+  };
+
   const buildOwnerDisplayName = (
     ownerNum: 1 | 2 | 3 | 4,
     stateMap: Record<string, string>,
@@ -1278,34 +1735,44 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   const handleSetPhoneNumberStatus = async (
     phoneFieldKey: string,
     ownerNum: 1 | 2 | 3 | 4,
-    chosenStatus: PhoneNumberDecisionStatus | null
+    chosenStatus: PhoneNumberDecisionStatus
   ) => {
     setOpenPhoneStatusMenu(null);
     setPhoneStatusError(null);
 
-    const currentEntry = phoneNumberStatusMap[phoneFieldKey];
-    const nextStatus: PhoneNumberDecisionStatus | null =
-      chosenStatus && currentEntry?.status === chosenStatus ? null : chosenStatus;
-
-    const nextMap: Record<string, PhoneNumberStatusEntry> = { ...phoneNumberStatusMap };
-    const liveOwnerName = buildOwnerDisplayName(ownerNum, formState);
     const livePhoneNumber = (formState[phoneFieldKey] ?? '').trim();
-
-    if (nextStatus === null) {
-      delete nextMap[phoneFieldKey];
-    } else {
-      nextMap[phoneFieldKey] = {
-        ownerNumber: ownerNum,
-        ownerName: liveOwnerName,
-        phoneField: phoneFieldKey,
-        phoneNumber: livePhoneNumber,
-        status: nextStatus,
-        updatedAt: new Date().toISOString(),
-      };
+    if (!livePhoneNumber) {
+      return;
     }
+
+    const entryKey = makePhoneStatusEntryKey(phoneFieldKey, livePhoneNumber);
+    const nextMap: Record<string, PhoneNumberStatusEntry> = { ...phoneNumberStatusMap };
+    if (
+      nextMap[phoneFieldKey] &&
+      (nextMap[phoneFieldKey].phoneNumber ?? '').trim() === livePhoneNumber
+    ) {
+      delete nextMap[phoneFieldKey];
+    }
+
+    const liveOwnerName = buildOwnerDisplayName(ownerNum, formState);
+    nextMap[entryKey] = {
+      ownerNumber: ownerNum,
+      ownerName: liveOwnerName,
+      phoneField: phoneFieldKey,
+      phoneNumber: livePhoneNumber,
+      status: chosenStatus,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const userName = (currentUser?.name || currentUser?.email || 'User').trim();
+    const noteBody = `${chosenStatus} — ${livePhoneNumber} (${liveOwnerName})`;
+    const stampedNote = formatStampedOffMarketNote(noteBody, userName);
+    const nextNotes = [stampedNote, ...noteEntries];
 
     if (isNewProperty) {
       setPhoneNumberStatusMap(nextMap);
+      setNoteEntries(nextNotes);
+      setFormState((prev) => ({ ...prev, [phoneFieldKey]: '' }));
       if (saveSuccess) setSaveSuccess(false);
       return;
     }
@@ -1314,9 +1781,14 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     const payloadToSave = Object.keys(nextMap).length > 0 ? nextMap : null;
 
     try {
+      const updatePayload: Record<string, any> = {
+        'Phone Number Status': payloadToSave,
+        [phoneFieldKey]: null,
+        Notes: nextNotes,
+      };
       const { data, error } = await supabase
         .from('OffMarketProperties')
-        .update({ 'Phone Number Status': payloadToSave })
+        .update(updatePayload)
         .eq('id', property.id)
         .select()
         .single();
@@ -1328,10 +1800,76 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       const saved = (data as OffMarketProperty) || {
         ...property,
         'Phone Number Status': payloadToSave,
+        [phoneFieldKey]: null,
+        Notes: nextNotes,
       };
       setPhoneNumberStatusMap(
         normalizePhoneNumberStatusMap(saved['Phone Number Status'] ?? payloadToSave)
       );
+      setNoteEntries(parseOffMarketNotesList(saved['Notes'] ?? nextNotes));
+      setFormState((prev) => ({ ...prev, [phoneFieldKey]: '' }));
+      onPropertyUpdated?.(saved);
+    } catch (err: any) {
+      setPhoneStatusError(err?.message || 'Failed to update Phone Number Status.');
+    } finally {
+      setMarkingPhoneField(null);
+    }
+  };
+
+  const handleClearPhoneNumberStatusEntry = async (entryKey: string) => {
+    const entry = phoneNumberStatusMap[entryKey];
+    if (!entry) return;
+
+    setOpenPhoneStatusMenu(null);
+    setPhoneStatusError(null);
+
+    const nextMap: Record<string, PhoneNumberStatusEntry> = { ...phoneNumberStatusMap };
+    delete nextMap[entryKey];
+
+    const restoredPhone = (entry.phoneNumber ?? '').trim();
+    const shouldRestoreToField =
+      Boolean(restoredPhone) &&
+      Boolean(entry.phoneField) &&
+      (formState[entry.phoneField] ?? '').trim() === '';
+
+    if (isNewProperty) {
+      setPhoneNumberStatusMap(nextMap);
+      if (shouldRestoreToField) {
+        setFormState((prev) => ({ ...prev, [entry.phoneField]: restoredPhone }));
+      }
+      if (saveSuccess) setSaveSuccess(false);
+      return;
+    }
+
+    setMarkingPhoneField(entryKey);
+    const payloadToSave = Object.keys(nextMap).length > 0 ? nextMap : null;
+    const updatePayload: Record<string, any> = {
+      'Phone Number Status': payloadToSave,
+      ...(shouldRestoreToField ? { [entry.phoneField]: restoredPhone } : {}),
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update(updatePayload)
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'Failed to update Phone Number Status in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        ...updatePayload,
+      };
+      setPhoneNumberStatusMap(
+        normalizePhoneNumberStatusMap(saved['Phone Number Status'] ?? payloadToSave)
+      );
+      if (shouldRestoreToField) {
+        setFormState((prev) => ({ ...prev, [entry.phoneField]: restoredPhone }));
+      }
       onPropertyUpdated?.(saved);
     } catch (err: any) {
       setPhoneStatusError(err?.message || 'Failed to update Phone Number Status.');
@@ -1469,6 +2007,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         showPhoneNumberStatus: section.id === 'owners',
         showValuationComparables: section.id === 'valuation-comparables',
         showTextGenerator: section.id === 'text-message-generator',
+        showNotesSection: section.id === 'notes',
       }));
     }
     return SECTIONS.map((section) => {
@@ -1506,17 +2045,33 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           'comparable'.includes(q) ||
           'softener'.includes(q) ||
           compAddressesText.includes(q));
+      const trackerMatchText = [...textMessageLogs, ...phoneCallLogs, ...conversationLogs]
+        .map((c) => `${c.message || ''} ${c.loggedAtEst || ''} ${c.loggedBy || ''} ${c.ownerName || ''} ${c.ownerPhoneNumber || ''}`)
+        .join(' ')
+        .toLowerCase();
       const showTextGenerator =
         section.id === 'text-message-generator' &&
         ('text message generator'.includes(q) ||
-          'text message sent'.includes(q) ||
-          'called'.includes(q) ||
-          'owner called'.includes(q) ||
+          'text message tracker'.includes(q) ||
+          'log text message'.includes(q) ||
+          TEXT_MESSAGE_LOG_MESSAGE.toLowerCase().includes(q) ||
+          'phone call tracker'.includes(q) ||
+          'log phone call'.includes(q) ||
+          PHONE_CALL_LOG_MESSAGE.toLowerCase().includes(q) ||
           'dnc'.includes(q) ||
+          'conversation tracker'.includes(q) ||
+          'log conversation'.includes(q) ||
+          CONVERSATION_LOG_MESSAGE.toLowerCase().includes(q) ||
+          trackerMatchText.includes(q) ||
           'text message templates'.includes(q) ||
           'owner 1 owner 2 owner 3 owner 4'.includes(q) ||
           'text template 1 text template 2 text template 3 text template 4'.includes(q) ||
           textMessageText.toLowerCase().includes(q));
+      const showNotesSection =
+        section.id === 'notes' &&
+        ('notes'.includes(q) ||
+          noteEntries.some((entry) => entry.toLowerCase().includes(q)) ||
+          newNoteText.toLowerCase().includes(q));
 
       return {
         ...section,
@@ -1525,6 +2080,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         showPhoneNumberStatus,
         showValuationComparables,
         showTextGenerator,
+        showNotesSection,
         fields: section.fields.filter(
           (f) =>
             f.label.toLowerCase().includes(q) ||
@@ -1538,7 +2094,8 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         s.showFullMailingAddress ||
         s.showPhoneNumberStatus ||
         s.showValuationComparables ||
-        s.showTextGenerator
+        s.showTextGenerator ||
+        s.showNotesSection
     );
   }, [
     fieldSearch,
@@ -1546,6 +2103,11 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     fullPropertyAddress,
     fullOwnerMailingAddress,
     phoneNumberStatusMap,
+    textMessageLogs,
+    phoneCallLogs,
+    conversationLogs,
+    noteEntries,
+    newNoteText,
     textMessageText,
     renovationComps,
     newConstructionComps,
@@ -1692,14 +2254,32 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         syncedPhoneStatusMap[k] = {
           ...entry,
           ownerName: buildOwnerDisplayName(entry.ownerNumber, formState, entry.ownerName),
-          phoneNumber: (formState[k] ?? '').trim() || entry.phoneNumber || '',
+          phoneNumber: entry.phoneNumber ?? '',
         };
       }
       payload['Phone Number Status'] =
         Object.keys(syncedPhoneStatusMap).length > 0 ? syncedPhoneStatusMap : null;
+      payload['Text Message Tracker'] =
+        textMessageLogs.length > 0 ? textMessageLogs : null;
+      payload['Phone Call Tracker'] =
+        phoneCallLogs.length > 0 ? phoneCallLogs : null;
+      payload['Conversation Tracker'] =
+        conversationLogs.length > 0 ? conversationLogs : null;
+
+      let finalNotes = noteEntries;
+      const pendingNote = newNoteText.trim();
+      if (pendingNote) {
+        const userName = (currentUser?.name || currentUser?.email || 'User').trim();
+        finalNotes = [formatStampedOffMarketNote(pendingNote, userName), ...noteEntries];
+      }
+      payload['Notes'] = finalNotes.length > 0 ? finalNotes : null;
 
       justSavedRef.current = true;
       await onSave(payload as OffMarketProperty);
+      if (pendingNote) {
+        setNoteEntries(finalNotes);
+        setNewNoteText('');
+      }
       setSaveSuccess(true);
     } catch (err: any) {
       justSavedRef.current = false;
@@ -2381,9 +2961,13 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                           {phoneFields.length > 0 && (
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                               {phoneFields.map((field) => {
-                                const currentDecision = phoneNumberStatusMap[field.key]?.status;
-                                const isMenuOpen = openPhoneStatusMenu === field.key;
+                                const phoneVal = formState[field.key] ?? '';
+                                const hasPhoneValue = phoneVal.trim().length > 0;
+                                const isMenuOpen = hasPhoneValue && openPhoneStatusMenu === field.key;
                                 const isBusy = markingPhoneField === field.key;
+                                const duplicateStatusMatch = hasPhoneValue
+                                  ? findDuplicatePhoneStatusEntry(phoneVal, phoneNumberStatusMap)
+                                  : null;
 
                                 return (
                                   <div key={field.key}>
@@ -2393,41 +2977,36 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                     <div className="flex items-center gap-1.5 relative">
                                       <input
                                         type="text"
-                                        value={formState[field.key] ?? ''}
+                                        value={phoneVal}
                                         onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                                        className="w-full min-w-0 flex-1 rounded-lg p-2 text-sm border outline-none transition-colors bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white focus:border-blue-500"
+                                        className={`w-full min-w-0 flex-1 rounded-lg p-2 text-sm border outline-none transition-colors bg-white dark:bg-gray-800 text-gray-900 dark:text-white ${
+                                          duplicateStatusMatch
+                                            ? 'border-amber-500 dark:border-amber-500 focus:border-amber-500'
+                                            : 'border-gray-300 dark:border-gray-700 focus:border-blue-500'
+                                        }`}
                                       />
                                       <div className="relative shrink-0">
                                         <button
                                           type="button"
-                                          disabled={isBusy || isSaving || isDeleting}
+                                          disabled={!hasPhoneValue || isBusy || isSaving || isDeleting}
                                           aria-label={`Set status for ${field.label}`}
                                           aria-expanded={isMenuOpen}
                                           title={
-                                            currentDecision
-                                              ? `${currentDecision} (click to change)`
-                                              : 'Phone Number Status Decision'
+                                            hasPhoneValue
+                                              ? 'Phone Number Status Decision'
+                                              : 'Enter a phone number to set status'
                                           }
                                           onClick={(e) => {
                                             e.stopPropagation();
+                                            if (!hasPhoneValue) return;
                                             setOpenPhoneStatusMenu((prev) =>
                                               prev === field.key ? null : field.key
                                             );
                                           }}
-                                          className={`h-[38px] w-[34px] flex items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
-                                            currentDecision === 'Phone Number Does Not Work'
-                                              ? 'bg-red-50 dark:bg-red-950/40 border-red-400 dark:border-red-700 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/60'
-                                              : currentDecision === 'Wrong Phone Number'
-                                                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 dark:border-amber-700 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/60'
-                                                : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'
-                                          }`}
+                                          className="h-[38px] w-[34px] flex items-center justify-center rounded-lg border transition-colors bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
                                         >
                                           {isBusy ? (
                                             <Loader2 size={14} className="animate-spin" />
-                                          ) : currentDecision === 'Phone Number Does Not Work' ? (
-                                            <PhoneOff size={14} />
-                                          ) : currentDecision === 'Wrong Phone Number' ? (
-                                            <AlertCircle size={14} />
                                           ) : (
                                             <Flag size={13} />
                                           )}
@@ -2438,45 +3017,48 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                             onClick={(e) => e.stopPropagation()}
                                             className="absolute right-0 top-full mt-1 w-60 rounded-lg bg-white dark:bg-[#1e293b] border border-gray-200 dark:border-gray-700 shadow-xl py-1 z-40"
                                           >
-                                            {PHONE_NUMBER_STATUS_OPTIONS.map((option) => {
-                                              const isSelected = currentDecision === option;
-                                              return (
-                                                <button
-                                                  key={option}
-                                                  type="button"
-                                                  onClick={() =>
-                                                    handleSetPhoneNumberStatus(
-                                                      field.key,
-                                                      ownerNum as 1 | 2 | 3 | 4,
-                                                      option
-                                                    )
-                                                  }
-                                                  className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
-                                                    option === 'Phone Number Does Not Work'
-                                                      ? isSelected
-                                                        ? 'bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300'
-                                                        : 'text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20'
-                                                      : isSelected
-                                                        ? 'bg-amber-50 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
-                                                        : 'text-gray-700 dark:text-gray-200 hover:bg-amber-50 dark:hover:bg-amber-900/20'
-                                                  }`}
-                                                >
-                                                  <span className="flex items-center gap-2 min-w-0">
-                                                    {option === 'Phone Number Does Not Work' ? (
-                                                      <PhoneOff size={13} className="text-red-500 shrink-0" />
-                                                    ) : (
-                                                      <AlertCircle size={13} className="text-amber-500 shrink-0" />
-                                                    )}
-                                                    <span className="truncate">{option}</span>
-                                                  </span>
-                                                  {isSelected && <Check size={13} className="shrink-0" />}
-                                                </button>
-                                              );
-                                            })}
+                                            {PHONE_NUMBER_STATUS_OPTIONS.map((option) => (
+                                              <button
+                                                key={option}
+                                                type="button"
+                                                onClick={() =>
+                                                  handleSetPhoneNumberStatus(
+                                                    field.key,
+                                                    ownerNum as 1 | 2 | 3 | 4,
+                                                    option
+                                                  )
+                                                }
+                                                className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center gap-2 transition-colors ${
+                                                  option === 'Phone Number Does Not Work'
+                                                    ? 'text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20'
+                                                    : 'text-gray-700 dark:text-gray-200 hover:bg-amber-50 dark:hover:bg-amber-900/20'
+                                                }`}
+                                              >
+                                                {option === 'Phone Number Does Not Work' ? (
+                                                  <PhoneOff size={13} className="text-red-500 shrink-0" />
+                                                ) : (
+                                                  <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                                                )}
+                                                <span className="truncate">{option}</span>
+                                              </button>
+                                            ))}
                                           </div>
                                         )}
                                       </div>
                                     </div>
+                                    {duplicateStatusMatch && (
+                                      <div
+                                        role="alert"
+                                        className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700/70 rounded-md px-2 py-1"
+                                      >
+                                        <AlertCircle size={12} className="shrink-0 mt-0.5 text-amber-500" />
+                                        <span>
+                                          Warning: This number is already listed in Phone Number Status as{' '}
+                                          <strong className="font-semibold">{duplicateStatusMatch.status}</strong>
+                                          {duplicateStatusMatch.ownerName ? ` (${duplicateStatusMatch.ownerName})` : ''}.
+                                        </span>
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               })}
@@ -2511,15 +3093,18 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                         )}
 
                         {(() => {
-                          const entries = Object.values(phoneNumberStatusMap);
+                          const entryPairs = Object.entries(phoneNumberStatusMap);
                           const rowsByOwner = ([1, 2, 3, 4] as const)
                             .map((ownerNum) => {
-                              const ownerEntries = entries
-                                .filter((entry) => {
+                              const ownerEntries = entryPairs
+                                .filter(([, entry]) => {
                                   const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
                                   return (meta?.ownerNumber || entry.ownerNumber) === ownerNum;
                                 })
-                                .sort((a, b) => a.phoneField.localeCompare(b.phoneField));
+                                .sort(([, a], [, b]) =>
+                                  a.phoneField.localeCompare(b.phoneField) ||
+                                  (a.phoneNumber || '').localeCompare(b.phoneNumber || '')
+                                );
 
                               if (ownerEntries.length === 0) return null;
 
@@ -2532,14 +3117,16 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                 .trim();
                               const ownerDisplayName =
                                 explicitFullName ||
-                                ownerEntries.find((e) => e.ownerName && e.ownerName.trim())?.ownerName?.trim() ||
+                                ownerEntries
+                                  .find(([, e]) => e.ownerName && e.ownerName.trim())
+                                  ?.[1].ownerName?.trim() ||
                                 `Owner ${ownerNum}`;
 
                               const doesNotWorkList = ownerEntries.filter(
-                                (e) => e.status === 'Phone Number Does Not Work'
+                                ([, e]) => e.status === 'Phone Number Does Not Work'
                               );
                               const wrongNumberList = ownerEntries.filter(
-                                (e) => e.status === 'Wrong Phone Number'
+                                ([, e]) => e.status === 'Wrong Phone Number'
                               );
 
                               return {
@@ -2590,15 +3177,14 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                             <span className="text-gray-400 dark:text-gray-500">—</span>
                                           ) : (
                                             <div className="flex flex-wrap gap-1.5">
-                                              {row.doesNotWorkList.map((entry) => {
+                                              {row.doesNotWorkList.map(([entryKey, entry]) => {
                                                 const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
                                                 const displayPhone =
-                                                  (formState[entry.phoneField] ?? '').trim() ||
                                                   (entry.phoneNumber ?? '').trim() ||
                                                   'No number entered';
                                                 return (
                                                   <span
-                                                    key={entry.phoneField}
+                                                    key={entryKey}
                                                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/70 text-red-700 dark:text-red-300 font-medium"
                                                   >
                                                     <span>{displayPhone}</span>
@@ -2609,14 +3195,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                                     )}
                                                     <button
                                                       type="button"
-                                                      title={`Clear status for ${entry.phoneField}`}
-                                                      disabled={markingPhoneField === entry.phoneField}
+                                                      title={`Remove ${displayPhone} from Phone Number Status`}
+                                                      disabled={markingPhoneField === entryKey}
                                                       onClick={() =>
-                                                        handleSetPhoneNumberStatus(
-                                                          entry.phoneField,
-                                                          row.ownerNum,
-                                                          null
-                                                        )
+                                                        handleClearPhoneNumberStatusEntry(entryKey)
                                                       }
                                                       className="ml-0.5 text-red-400 hover:text-red-700 dark:hover:text-red-200 transition-colors disabled:opacity-50"
                                                     >
@@ -2633,15 +3215,14 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                             <span className="text-gray-400 dark:text-gray-500">—</span>
                                           ) : (
                                             <div className="flex flex-wrap gap-1.5">
-                                              {row.wrongNumberList.map((entry) => {
+                                              {row.wrongNumberList.map(([entryKey, entry]) => {
                                                 const meta = parseOwnerPhoneFieldMeta(entry.phoneField);
                                                 const displayPhone =
-                                                  (formState[entry.phoneField] ?? '').trim() ||
                                                   (entry.phoneNumber ?? '').trim() ||
                                                   'No number entered';
                                                 return (
                                                   <span
-                                                    key={entry.phoneField}
+                                                    key={entryKey}
                                                     className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-700 dark:text-amber-300 font-medium"
                                                   >
                                                     <span>{displayPhone}</span>
@@ -2652,14 +3233,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                                     )}
                                                     <button
                                                       type="button"
-                                                      title={`Clear status for ${entry.phoneField}`}
-                                                      disabled={markingPhoneField === entry.phoneField}
+                                                      title={`Remove ${displayPhone} from Phone Number Status`}
+                                                      disabled={markingPhoneField === entryKey}
                                                       onClick={() =>
-                                                        handleSetPhoneNumberStatus(
-                                                          entry.phoneField,
-                                                          row.ownerNum,
-                                                          null
-                                                        )
+                                                        handleClearPhoneNumberStatusEntry(entryKey)
                                                       }
                                                       className="ml-0.5 text-amber-500 hover:text-amber-800 dark:hover:text-amber-200 transition-colors disabled:opacity-50"
                                                     >
@@ -2684,9 +3261,9 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                   </div>
                 ) : section.id === 'text-message-generator' ? (
                   <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-4">
-                    {/* Action Buttons: Edit Text Message Templates, DNC, Text Message 1-3 Sent & Called - Try 1-3 */}
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
+                    {/* Action Buttons, Trackers & DNC */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => setIsTemplateModalOpen(true)}
@@ -2695,12 +3272,191 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                           <Edit3 size={13} className="text-blue-500 shrink-0" />
                           <span>Edit Text Message Templates</span>
                         </button>
+                      </div>
+
+                      {/* Left-to-right: Text Message Tracker | Phone Call Tracker | Conversation Tracker | DNC */}
+                      <div className="flex flex-col lg:flex-row lg:items-start gap-2.5">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 flex-1 min-w-0">
+                          {/* Text Message Tracker directly to the left of Phone Call Tracker */}
+                          <div className="rounded-lg border border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-800/80 overflow-hidden flex flex-col min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-gray-100/80 dark:bg-gray-900/60 border-b border-gray-200 dark:border-gray-700/70">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 truncate">
+                                Text Message Tracker
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                onClick={handleLogTextMessage}
+                                className="px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 disabled:opacity-60 transition-colors shrink-0"
+                              >
+                                {isLoggingTextMessage ? (
+                                  <Loader2 size={11} className="animate-spin shrink-0" />
+                                ) : (
+                                  <MessageSquare size={11} className="shrink-0" />
+                                )}
+                                <span>Log Text Message</span>
+                              </button>
+                            </div>
+
+                            <div className="h-[96px] overflow-y-auto px-2.5 py-1.5 divide-y divide-gray-100 dark:divide-gray-700/50">
+                              {textMessageLogs.length === 0 ? (
+                                <div className="h-full flex items-center justify-center text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                                  No text messages logged yet.
+                                </div>
+                              ) : (
+                                textMessageLogs.map((entry, idx) => {
+                                  const metaParts = [
+                                    entry.loggedBy ? `User: ${entry.loggedBy}` : null,
+                                    entry.ownerName ? `Owner: ${entry.ownerName}` : null,
+                                    entry.ownerPhoneNumber || null,
+                                  ].filter(Boolean);
+                                  return (
+                                    <div
+                                      key={entry.id || `${entry.loggedAt}-${idx}`}
+                                      className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                    >
+                                      <div className="flex items-start justify-between gap-2 text-[10.5px] leading-tight">
+                                        <span className="text-gray-800 dark:text-gray-100 font-medium">
+                                          {entry.message}
+                                        </span>
+                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
+                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                        </span>
+                                      </div>
+                                      {metaParts.length > 0 && (
+                                        <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
+                                          {metaParts.join(' • ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Phone Call Tracker directly to the left of Conversation Tracker */}
+                          <div className="rounded-lg border border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-800/80 overflow-hidden flex flex-col min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-gray-100/80 dark:bg-gray-900/60 border-b border-gray-200 dark:border-gray-700/70">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 truncate">
+                                Phone Call Tracker
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                onClick={handleLogPhoneCall}
+                                className="px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 disabled:opacity-60 transition-colors shrink-0"
+                              >
+                                {isLoggingPhoneCall ? (
+                                  <Loader2 size={11} className="animate-spin shrink-0" />
+                                ) : (
+                                  <Phone size={11} className="shrink-0" />
+                                )}
+                                <span>Log Phone Call</span>
+                              </button>
+                            </div>
+
+                            <div className="h-[96px] overflow-y-auto px-2.5 py-1.5 divide-y divide-gray-100 dark:divide-gray-700/50">
+                              {phoneCallLogs.length === 0 ? (
+                                <div className="h-full flex items-center justify-center text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                                  No phone calls logged yet.
+                                </div>
+                              ) : (
+                                phoneCallLogs.map((entry, idx) => {
+                                  const metaParts = [
+                                    entry.loggedBy ? `User: ${entry.loggedBy}` : null,
+                                    entry.ownerName ? `Owner: ${entry.ownerName}` : null,
+                                    entry.ownerPhoneNumber || null,
+                                  ].filter(Boolean);
+                                  return (
+                                    <div
+                                      key={entry.id || `${entry.loggedAt}-${idx}`}
+                                      className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                    >
+                                      <div className="flex items-start justify-between gap-2 text-[10.5px] leading-tight">
+                                        <span className="text-gray-800 dark:text-gray-100 font-medium">
+                                          {entry.message}
+                                        </span>
+                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
+                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                        </span>
+                                      </div>
+                                      {metaParts.length > 0 && (
+                                        <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
+                                          {metaParts.join(' • ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Conversation Tracker directly to the left of DNC */}
+                          <div className="rounded-lg border border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-800/80 overflow-hidden flex flex-col min-w-0">
+                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-gray-100/80 dark:bg-gray-900/60 border-b border-gray-200 dark:border-gray-700/70">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 truncate">
+                                Conversation Tracker
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                onClick={handleLogConversation}
+                                className="px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 disabled:opacity-60 transition-colors shrink-0"
+                              >
+                                {isLoggingConversation ? (
+                                  <Loader2 size={11} className="animate-spin shrink-0" />
+                                ) : (
+                                  <MessageSquare size={11} className="shrink-0" />
+                                )}
+                                <span>Log Conversation</span>
+                              </button>
+                            </div>
+
+                            <div className="h-[96px] overflow-y-auto px-2.5 py-1.5 divide-y divide-gray-100 dark:divide-gray-700/50">
+                              {conversationLogs.length === 0 ? (
+                                <div className="h-full flex items-center justify-center text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                                  No conversations logged yet.
+                                </div>
+                              ) : (
+                                conversationLogs.map((entry, idx) => {
+                                  const metaParts = [
+                                    entry.loggedBy ? `User: ${entry.loggedBy}` : null,
+                                    entry.ownerName ? `Owner: ${entry.ownerName}` : null,
+                                    entry.ownerPhoneNumber || null,
+                                  ].filter(Boolean);
+                                  return (
+                                    <div
+                                      key={entry.id || `${entry.loggedAt}-${idx}`}
+                                      className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                    >
+                                      <div className="flex items-start justify-between gap-2 text-[10.5px] leading-tight">
+                                        <span className="text-gray-800 dark:text-gray-100 font-medium">
+                                          {entry.message}
+                                        </span>
+                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
+                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                        </span>
+                                      </div>
+                                      {metaParts.length > 0 && (
+                                        <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
+                                          {metaParts.join(' • ')}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        </div>
 
                         <button
                           type="button"
-                          disabled={isMarkingDnc || markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
+                          disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
                           onClick={handleToggleDnc}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left shrink-0 ${
                             dncStatus
                               ? 'bg-red-600 border-red-600 text-white hover:bg-red-700 dark:bg-red-600 dark:border-red-600 dark:hover:bg-red-700'
                               : 'bg-white dark:bg-gray-800 border-red-500 dark:border-red-500 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40'
@@ -2727,88 +3483,6 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                             )}
                           </div>
                         </button>
-                      </div>
-
-                      <div className="inline-grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        {([1, 2, 3] as const).map((tryNum) => {
-                          const isSent = textSentStates[tryNum - 1];
-                          const btnTmsDateTime = tmsDateTimes[tryNum - 1];
-                          const isBusy = markingTextTry === tryNum;
-                          return (
-                            <button
-                              key={`text-msg-sent-${tryNum}`}
-                              type="button"
-                              disabled={isMarkingDnc || markingTextTry !== null || markingCalledTry !== null || isSaving || isDeleting}
-                              onClick={() => handleMarkTextMessageSent(tryNum)}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
-                                isSent
-                                  ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                                  : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
-                              }`}
-                            >
-                              {isBusy ? (
-                                <Loader2 size={13} className="animate-spin shrink-0" />
-                              ) : (
-                                <CheckCircle2
-                                  size={13}
-                                  className={`shrink-0 ${
-                                    isSent
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : 'text-gray-400'
-                                  }`}
-                                />
-                              )}
-                              <div className="flex flex-col leading-tight">
-                                <span>{`Text Message ${tryNum} Sent`}</span>
-                                {isSent && btnTmsDateTime && (
-                                  <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
-                                    {formatActionTimestamp(btnTmsDateTime)}
-                                  </span>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })}
-
-                        {([1, 2, 3] as const).map((tryNum) => {
-                          const isCalled = calledStates[tryNum - 1];
-                          const btnCalledDateTime = calledDateTimes[tryNum - 1];
-                          const isBusy = markingCalledTry === tryNum;
-                          return (
-                            <button
-                              key={`called-try-${tryNum}`}
-                              type="button"
-                              disabled={isMarkingDnc || markingCalledTry !== null || markingTextTry !== null || isSaving || isDeleting}
-                              onClick={() => handleMarkCalled(tryNum)}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 disabled:opacity-60 transition-colors text-left ${
-                                isCalled
-                                  ? 'border-emerald-500 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400'
-                                  : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200'
-                              }`}
-                            >
-                              {isBusy ? (
-                                <Loader2 size={13} className="animate-spin shrink-0" />
-                              ) : (
-                                <CheckCircle2
-                                  size={13}
-                                  className={`shrink-0 ${
-                                    isCalled
-                                      ? 'text-emerald-600 dark:text-emerald-400'
-                                      : 'text-gray-400'
-                                  }`}
-                                />
-                              )}
-                              <div className="flex flex-col leading-tight">
-                                <span>{`Called - Try ${tryNum}`}</span>
-                                {isCalled && btnCalledDateTime && (
-                                  <span className="text-[10px] font-normal text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">
-                                    {formatActionTimestamp(btnCalledDateTime)}
-                                  </span>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })}
                       </div>
                     </div>
 
@@ -2864,55 +3538,71 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
 
                     {/* Selected Owner Phone Numbers 1 - 4 */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                      {([1, 2, 3, 4] as const).map((phoneNum) => {
-                        const phoneKey = `Owner ${selectedOwner} Phone Number ${phoneNum}`;
-                        const rawPropVal = (property as Record<string, any>)[phoneKey];
-                        const phoneVal =
-                          phoneNum <= 3
-                            ? (formState[phoneKey] ?? '').trim()
-                            : String(formState[phoneKey] ?? rawPropVal ?? '').trim();
-                        const copyKey = `phone-${phoneNum}` as
-                          | 'phone-1'
-                          | 'phone-2'
-                          | 'phone-3'
-                          | 'phone-4';
+                      {(() => {
+                        const activePhoneSlot = getOwnerPhoneValue(selectedOwner, selectedPhoneSlot)
+                          ? selectedPhoneSlot
+                          : resolveFirstPopulatedPhoneSlot(selectedOwner);
+                        return ([1, 2, 3, 4] as const).map((phoneNum) => {
+                          const phoneVal = getOwnerPhoneValue(selectedOwner, phoneNum);
+                          const isActivePhone = Boolean(phoneVal) && activePhoneSlot === phoneNum;
+                          const copyKey = `phone-${phoneNum}` as
+                            | 'phone-1'
+                            | 'phone-2'
+                            | 'phone-3'
+                            | 'phone-4';
 
-                        return (
-                          <div key={`tmg-phone-${phoneNum}`}>
-                            <label className="text-[11px] font-medium text-gray-600 dark:text-gray-400 block mb-1">
-                              Phone Number {phoneNum}
-                            </label>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                readOnly
-                                value={phoneVal}
-                                placeholder="No phone"
-                                onClick={(e) => {
-                                  if (phoneVal) {
-                                    (e.target as HTMLInputElement).select();
-                                  }
-                                }}
-                                className="w-full rounded-lg p-2 pr-8 text-xs font-medium border outline-none bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white placeholder-gray-400"
-                              />
-                              {phoneVal && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyAddress(copyKey, phoneVal)}
-                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
-                                  title={`Copy Owner ${selectedOwner} Phone Number ${phoneNum}`}
-                                >
-                                  {copiedField === copyKey ? (
-                                    <Check size={13} className="text-emerald-500" />
-                                  ) : (
-                                    <Copy size={13} />
-                                  )}
-                                </button>
-                              )}
+                          return (
+                            <div key={`tmg-phone-${phoneNum}`}>
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <label className="text-[11px] font-medium text-gray-600 dark:text-gray-400">
+                                  Phone Number {phoneNum}
+                                </label>
+                                {isActivePhone && (
+                                  <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                                    Selected
+                                  </span>
+                                )}
+                              </div>
+                              <div className="relative">
+                                <input
+                                  type="text"
+                                  readOnly
+                                  value={phoneVal}
+                                  placeholder="No phone"
+                                  onClick={(e) => {
+                                    if (phoneVal) {
+                                      setSelectedPhoneSlot(phoneNum);
+                                      (e.target as HTMLInputElement).select();
+                                    }
+                                  }}
+                                  className={`w-full rounded-lg p-2 pr-8 text-xs font-medium border outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 transition-all ${
+                                    isActivePhone
+                                      ? 'border-blue-500 dark:border-blue-500 ring-1 ring-blue-500/30'
+                                      : 'border-gray-300 dark:border-gray-700'
+                                  }`}
+                                />
+                                {phoneVal && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedPhoneSlot(phoneNum);
+                                      handleCopyAddress(copyKey, phoneVal);
+                                    }}
+                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
+                                    title={`Select & Copy Owner ${selectedOwner} Phone Number ${phoneNum}`}
+                                  >
+                                    {copiedField === copyKey ? (
+                                      <Check size={13} className="text-emerald-500" />
+                                    ) : (
+                                      <Copy size={13} />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        });
+                      })()}
                     </div>
 
                     {/* Second Row: Text Template 1 - Text Template 4 */}
@@ -2978,6 +3668,144 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                         placeholder="Select an owner and template above to generate a seller text message..."
                         className="w-full bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm text-gray-900 dark:text-white focus:border-blue-500 outline-none resize-y"
                       />
+                    </div>
+                  </div>
+                ) : section.id === 'notes' ? (
+                  <div className="bg-gray-50 dark:bg-[#172235]/60 rounded-xl p-4 border border-gray-200 dark:border-gray-700/60 space-y-3">
+                    {notesError && (
+                      <div className="flex items-center gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
+                        <AlertCircle size={14} className="shrink-0" />
+                        <span>{notesError}</span>
+                      </div>
+                    )}
+
+                    {/* Notes Entries Box (Newest at Top) */}
+                    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700/80 rounded-lg max-h-[320px] min-h-[120px] overflow-y-auto p-3 space-y-2.5">
+                      {noteEntries.length === 0 ? (
+                        <div className="h-[96px] flex items-center justify-center text-xs text-gray-400 dark:text-gray-500 italic text-center">
+                          No notes yet. Add a note below.
+                        </div>
+                      ) : (
+                        noteEntries.map((entry, idx) => {
+                          const parsed = parseDisplayOffMarketNote(entry);
+                          const isEditing = editingNoteIndex === idx;
+                          return (
+                            <div
+                              key={`note-${idx}`}
+                              className="bg-gray-50 dark:bg-gray-800/80 border border-gray-200/80 dark:border-gray-700/70 rounded-lg p-3 group relative"
+                            >
+                              {isEditing ? (
+                                <div className="space-y-2">
+                                  {parsed.stamp && (
+                                    <div className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                      {parsed.stamp}
+                                    </div>
+                                  )}
+                                  <textarea
+                                    rows={3}
+                                    value={editNoteDraft}
+                                    onChange={(e) => setEditNoteDraft(e.target.value)}
+                                    autoFocus
+                                    className="w-full bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-lg p-2 text-sm text-gray-900 dark:text-white focus:border-blue-500 outline-none resize-y"
+                                  />
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={isSavingNote}
+                                      onClick={() => {
+                                        setEditingNoteIndex(null);
+                                        setEditNoteDraft('');
+                                      }}
+                                      className="px-2.5 py-1 text-xs font-medium rounded-md bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingNote || !editNoteDraft.trim()}
+                                      onClick={() => handleSaveNoteEdit(idx)}
+                                      className="px-2.5 py-1 text-xs font-semibold rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50 transition-colors"
+                                    >
+                                      Save
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <>
+                                  {parsed.stamp && (
+                                    <div className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 mb-1 pr-14">
+                                      {parsed.stamp}
+                                    </div>
+                                  )}
+                                  <div
+                                    className={`text-sm text-gray-800 dark:text-gray-200 whitespace-pre-wrap leading-relaxed ${
+                                      parsed.stamp ? '' : 'pr-14'
+                                    }`}
+                                  >
+                                    {parsed.body}
+                                  </div>
+                                  <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity bg-white dark:bg-gray-800 rounded-md border border-gray-200 dark:border-gray-700 shadow-xs">
+                                    <button
+                                      type="button"
+                                      disabled={isSavingNote}
+                                      onClick={() => {
+                                        setEditingNoteIndex(idx);
+                                        setEditNoteDraft(parsed.body);
+                                      }}
+                                      title="Edit Note"
+                                      className="p-1.5 text-gray-400 hover:text-blue-500 transition-colors disabled:opacity-50"
+                                    >
+                                      <Edit3 size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingNote}
+                                      onClick={() => handleDeleteNoteEntry(idx)}
+                                      title="Delete Note"
+                                      className="p-1.5 text-gray-400 hover:text-red-500 border-l border-gray-200 dark:border-gray-700 transition-colors disabled:opacity-50"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Bottom Text Entry Box */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                      <textarea
+                        rows={2}
+                        value={newNoteText}
+                        onChange={(e) => {
+                          setNewNoteText(e.target.value);
+                          if (notesError) setNotesError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleAddNoteEntry();
+                          }
+                        }}
+                        placeholder="Write a new note..."
+                        className="flex-1 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg p-2.5 text-sm text-gray-900 dark:text-white focus:border-blue-500 outline-none resize-y"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSavingNote || !newNoteText.trim()}
+                        onClick={handleAddNoteEntry}
+                        className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors shrink-0 sm:self-stretch"
+                      >
+                        {isSavingNote ? (
+                          <Loader2 size={14} className="animate-spin shrink-0" />
+                        ) : (
+                          <StickyNote size={14} className="shrink-0" />
+                        )}
+                        <span>Add Note</span>
+                      </button>
                     </div>
                   </div>
                 ) : (

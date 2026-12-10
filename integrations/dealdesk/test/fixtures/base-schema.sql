@@ -118,7 +118,10 @@ CREATE TABLE IF NOT EXISTS public."Buyers" (
     about TEXT,
     website TEXT,
     "socialMediaLinks" JSONB,
-    "Project Tracker" JSONB DEFAULT '[]'::jsonb
+    "Project Tracker" JSONB DEFAULT '[]'::jsonb,
+    "Text Message Tracker" JSONB DEFAULT '[]'::jsonb,
+    "Phone Call Tracker" JSONB DEFAULT '[]'::jsonb,
+    "Conversation Tracker" JSONB DEFAULT '[]'::jsonb
 );
 CREATE TABLE IF NOT EXISTS public."Agents" (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -262,7 +265,12 @@ CREATE TABLE IF NOT EXISTS public."OffMarketProperties" (
     "Called Try 1 Date and Time" TEXT,
     "Called Try 2 Date and Time" TEXT,
     "Called Try 3 Date and Time" TEXT,
+    "DNC Status" BOOLEAN DEFAULT false,
+    "DNC Date and Time" TEXT,
     "Phone Number Status" JSONB,
+    "Text Message Tracker" JSONB,
+    "Phone Call Tracker" JSONB,
+    "Conversation Tracker" JSONB,
     "Text Message Templates" JSONB,
     "Renovation ARV" NUMERIC,
     "Renovation ARV Toggle" BOOLEAN,

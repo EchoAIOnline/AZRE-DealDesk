@@ -189,6 +189,25 @@ const processIncomingItem = (item: any, tableName: string) => {
             processed.projectTracker = [];
         }
         delete processed['Project Tracker'];
+        const normalizeBuyerTrackerField = (camelKey: string, dbKey: string) => {
+            const raw = processed[dbKey] ?? processed[camelKey];
+            if (typeof raw === 'string') {
+                try {
+                    const parsed = JSON.parse(raw);
+                    processed[camelKey] = Array.isArray(parsed) ? parsed : [];
+                } catch {
+                    processed[camelKey] = [];
+                }
+            } else if (Array.isArray(raw)) {
+                processed[camelKey] = raw;
+            } else {
+                processed[camelKey] = [];
+            }
+            delete processed[dbKey];
+        };
+        normalizeBuyerTrackerField('textMessageTracker', 'Text Message Tracker');
+        normalizeBuyerTrackerField('phoneCallTracker', 'Phone Call Tracker');
+        normalizeBuyerTrackerField('conversationTracker', 'Conversation Tracker');
     }
 
     // Process Agents
@@ -453,6 +472,28 @@ export const api = {
                 payload['Project Tracker'] = normalizedProjects;
             }
             delete payload.projectTracker;
+            for (const [camelKey, dbKey] of [
+                ['textMessageTracker', 'Text Message Tracker'],
+                ['phoneCallTracker', 'Phone Call Tracker'],
+                ['conversationTracker', 'Conversation Tracker'],
+            ] as const) {
+                const rawVal = payload[camelKey] ?? payload[dbKey];
+                if (rawVal !== undefined) {
+                    let normalizedArr: any[] = [];
+                    if (Array.isArray(rawVal)) {
+                        normalizedArr = rawVal;
+                    } else if (typeof rawVal === 'string') {
+                        try {
+                            const parsed = JSON.parse(rawVal);
+                            if (Array.isArray(parsed)) normalizedArr = parsed;
+                        } catch {
+                            normalizedArr = [];
+                        }
+                    }
+                    payload[dbKey] = normalizedArr;
+                }
+                delete payload[camelKey];
+            }
         }
         
         if (table === 'Deals' || table === 'JVDeals') {
@@ -703,6 +744,28 @@ export const api = {
                     payload['Project Tracker'] = normalizedProjects;
                 }
                 delete payload.projectTracker;
+                for (const [camelKey, dbKey] of [
+                    ['textMessageTracker', 'Text Message Tracker'],
+                    ['phoneCallTracker', 'Phone Call Tracker'],
+                    ['conversationTracker', 'Conversation Tracker'],
+                ] as const) {
+                    const rawVal = payload[camelKey] ?? payload[dbKey];
+                    if (rawVal !== undefined) {
+                        let normalizedArr: any[] = [];
+                        if (Array.isArray(rawVal)) {
+                            normalizedArr = rawVal;
+                        } else if (typeof rawVal === 'string') {
+                            try {
+                                const parsed = JSON.parse(rawVal);
+                                if (Array.isArray(parsed)) normalizedArr = parsed;
+                            } catch {
+                                normalizedArr = [];
+                            }
+                        }
+                        payload[dbKey] = normalizedArr;
+                    }
+                    delete payload[camelKey];
+                }
             }
             if (table === 'Deals' || table === 'JVDeals') {
                 if (payload.interestedBuyers && typeof payload.interestedBuyers === 'object') {

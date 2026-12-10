@@ -452,6 +452,9 @@ export default function App() {
                     },
                     notes: notes,
                     projectTracker: Array.isArray(b.projectTracker) ? b.projectTracker : [],
+                    textMessageTracker: Array.isArray(b.textMessageTracker) ? b.textMessageTracker : [],
+                    phoneCallTracker: Array.isArray(b.phoneCallTracker) ? b.phoneCallTracker : [],
+                    conversationTracker: Array.isArray(b.conversationTracker) ? b.conversationTracker : [],
                     nextFollowUpDate: b.nextFollowUpDate ? String(b.nextFollowUpDate).split('T')[0] : null,
                     lastContactDate: b.lastContactDate ? String(b.lastContactDate).split('T')[0] : null,
                 };

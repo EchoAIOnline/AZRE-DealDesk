@@ -639,9 +639,18 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
     }
   }
 
+  const DEDUPE_WINDOW_MS = 2 * 60 * 1000;
   const textEvents = [];
   const recordedTextTries = new Set();
-  const recordedTextPropDates = [];
+  const tmsTimesByProp = new Map();
+  const allPropTextTimes = new Map();
+  const propsWithTextTracker = new Set();
+
+  const recordPropTime = (map, propId, ms) => {
+    const arr = map.get(propId) || [];
+    arr.push(ms);
+    map.set(propId, arr);
+  };
 
   for (const prop of byId.values()) {
     const propId = String(prop.id);
@@ -651,8 +660,10 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
       if (sentFlag === true) {
         const parsed = parseTimestampOrEasternDate(sentTs);
         if (parsed) {
+          const ms = parsed.getTime();
           recordedTextTries.add(`${propId}:${tryNum}`);
-          recordedTextPropDates.push(`${propId}:${Math.floor(parsed.getTime() / (2 * 60 * 1000))}`);
+          recordPropTime(tmsTimesByProp, propId, ms);
+          recordPropTime(allPropTextTimes, propId, ms);
           const user =
             logByPropAndTry.get(`${propId}:${tryNum}`) ||
             logByPropAndTry.get(`${propId}:any`) ||
@@ -667,6 +678,42 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         }
       }
     }
+
+    const smsTrackerRaw = parseJsonSafe(prop['Text Message Tracker'], prop['Text Message Tracker']);
+    const smsTrackerEntries = Array.isArray(smsTrackerRaw) ? smsTrackerRaw : [];
+    const seenSmsTrackerIds = new Set();
+    const tmsTimes = tmsTimesByProp.get(propId) || [];
+    for (const entry of smsTrackerEntries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const entryId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : null;
+      if (entryId) {
+        if (seenSmsTrackerIds.has(entryId)) continue;
+        seenSmsTrackerIds.add(entryId);
+      }
+
+      const legacyTryMatch = entryId ? entryId.match(/^legacy-sms-try-(?:\d+-)?([123])$/) : null;
+      if (legacyTryMatch && recordedTextTries.has(`${propId}:${legacyTryMatch[1]}`)) {
+        continue;
+      }
+
+      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      if (!parsed) continue;
+      const ms = parsed.getTime();
+
+      if (tmsTimes.some(t => Math.abs(t - ms) <= DEDUPE_WINDOW_MS)) {
+        continue;
+      }
+
+      propsWithTextTracker.add(propId);
+      recordPropTime(allPropTextTimes, propId, ms);
+      textEvents.push({
+        propertyId: propId,
+        tryNum: legacyTryMatch ? Number(legacyTryMatch[1]) : null,
+        date: parsed,
+        user: entry.loggedBy || logByPropAndTry.get(`${propId}:any`) || 'Unknown User',
+        source: 'OffMarketProperties.TextMessageTracker',
+      });
+    }
   }
 
   // Include standalone OWNER_TEXT_SENT logs only if not already represented on OffMarketProperties
@@ -679,15 +726,21 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
       if (
         matchedProp['Text Message 1 Sent'] !== true &&
         matchedProp['Text Message 2 Sent'] !== true &&
-        matchedProp['Text Message 3 Sent'] !== true
+        matchedProp['Text Message 3 Sent'] !== true &&
+        !propsWithTextTracker.has(logEv.entityId)
       ) {
         continue;
       }
       if (Number.isInteger(logEv.textTry) && recordedTextTries.has(`${logEv.entityId}:${logEv.textTry}`)) {
         continue;
       }
-      const minuteKey = `${logEv.entityId}:${Math.floor(logEv.date.getTime() / (2 * 60 * 1000))}`;
-      if (recordedTextPropDates.includes(minuteKey)) continue;
+      const propTextTimes = allPropTextTimes.get(logEv.entityId) || [];
+      if (propTextTimes.some(t => Math.abs(t - logEv.date.getTime()) <= DEDUPE_WINDOW_MS)) {
+        continue;
+      }
+      if (!Number.isInteger(logEv.textTry) && propsWithTextTracker.has(logEv.entityId)) {
+        continue;
+      }
       // Only attribute once per property if no try number & timestamps already recorded on property
       if (!Number.isInteger(logEv.textTry) && [1, 2, 3].some(n => recordedTextTries.has(`${logEv.entityId}:${n}`))) {
         continue;
@@ -704,12 +757,16 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
   }
 
   const conversationEvents = [];
+  const recordedCallTries = new Set();
+  const callTimesByProp = new Map();
   for (const prop of byId.values()) {
     const propId = String(prop.id);
     for (const tryNum of [1, 2, 3]) {
       if (prop[`Called Owner Try ${tryNum}`] === true) {
         const parsed = parseTimestampOrEasternDate(prop[`Called Try ${tryNum} Date and Time`]);
         if (parsed) {
+          recordedCallTries.add(`${propId}:${tryNum}`);
+          recordPropTime(callTimesByProp, propId, parsed.getTime());
           conversationEvents.push({
             propertyId: propId,
             tryNum,
@@ -719,9 +776,111 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         }
       }
     }
+
+    const callTrackerRaw = parseJsonSafe(prop['Phone Call Tracker'], prop['Phone Call Tracker']);
+    const callTrackerEntries = Array.isArray(callTrackerRaw) ? callTrackerRaw : [];
+    const seenCallTrackerIds = new Set();
+    const callTimes = callTimesByProp.get(propId) || [];
+    for (const entry of callTrackerEntries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const entryId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : null;
+      if (entryId) {
+        if (seenCallTrackerIds.has(entryId)) continue;
+        seenCallTrackerIds.add(entryId);
+      }
+
+      const legacyCallMatch = entryId ? entryId.match(/^legacy-call-try-(?:\d+-)?([123])$/) : null;
+      if (legacyCallMatch && recordedCallTries.has(`${propId}:${legacyCallMatch[1]}`)) {
+        continue;
+      }
+
+      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      if (!parsed) continue;
+      const ms = parsed.getTime();
+
+      if (callTimes.some(t => Math.abs(t - ms) <= DEDUPE_WINDOW_MS)) {
+        continue;
+      }
+
+      conversationEvents.push({
+        propertyId: propId,
+        tryNum: legacyCallMatch ? Number(legacyCallMatch[1]) : null,
+        date: parsed,
+        source: 'OffMarketProperties.PhoneCallTracker',
+      });
+    }
   }
 
-  return { textEvents, conversationEvents };
+  const liveConversationEvents = [];
+  let dncPropertiesCount = 0;
+  let doesNotWorkCount = 0;
+  let wrongNumberCount = 0;
+  const uniqueFlaggedProps = new Set();
+
+  for (const prop of byId.values()) {
+    const propId = String(prop.id);
+    if (prop['DNC Status'] === true) {
+      dncPropertiesCount += 1;
+    }
+
+    const convTrackerRaw = parseJsonSafe(prop['Conversation Tracker'], prop['Conversation Tracker']);
+    const convEntries = Array.isArray(convTrackerRaw)
+      ? convTrackerRaw
+      : convTrackerRaw && typeof convTrackerRaw === 'object' && Array.isArray(convTrackerRaw.entries)
+        ? convTrackerRaw.entries
+        : [];
+    const seenConvIds = new Set();
+    for (const entry of convEntries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const entryId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : null;
+      if (entryId) {
+        if (seenConvIds.has(entryId)) continue;
+        seenConvIds.add(entryId);
+      }
+      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      if (!parsed) continue;
+      liveConversationEvents.push({
+        propertyId: propId,
+        date: parsed,
+        user: entry.loggedBy || 'Unknown User',
+        ownerName: entry.ownerName || null,
+        ownerPhoneNumber: entry.ownerPhoneNumber || null,
+        source: 'OffMarketProperties.ConversationTracker',
+      });
+    }
+
+    const phoneStatusRaw = parseJsonSafe(prop['Phone Number Status'], prop['Phone Number Status']);
+    const statusItems = Array.isArray(phoneStatusRaw)
+      ? phoneStatusRaw
+      : phoneStatusRaw && typeof phoneStatusRaw === 'object'
+        ? Object.values(phoneStatusRaw)
+        : [];
+    let propHasFlagged = false;
+    for (const item of statusItems) {
+      const statusVal = typeof item === 'string' ? item : item && typeof item === 'object' ? item.status : null;
+      if (statusVal === 'Phone Number Does Not Work') {
+        doesNotWorkCount += 1;
+        propHasFlagged = true;
+      } else if (statusVal === 'Wrong Phone Number') {
+        wrongNumberCount += 1;
+        propHasFlagged = true;
+      }
+    }
+    if (propHasFlagged) uniqueFlaggedProps.add(propId);
+  }
+
+  return {
+    textEvents,
+    conversationEvents,
+    liveConversationEvents,
+    phoneStatusSummary: {
+      totalFlaggedNumbers: doesNotWorkCount + wrongNumberCount,
+      doesNotWorkCount,
+      wrongNumberCount,
+      uniquePropertiesWithFlaggedNumbers: uniqueFlaggedProps.size,
+      dncPropertiesCount,
+    },
+  };
 }
 
 export function buildMetricDefinitions() {
@@ -742,8 +901,10 @@ export function buildMetricDefinitions() {
     totalLoisSent: 'Deduplicated LOI transmission events within [start, end) resolved from offerDecisionTracking ("Made Written Offer On Property"), loiSentDate, and standalone LOI_SENT logs (weighted by loiSentAgents when applicable).',
     totalAgentTextsSent: 'Unique agents with sentTextToAgent active and text timestamp within [start, end).',
     agentConversationsCount: 'Unique agents with spokeWithAgent active and conversation timestamp within [start, end).',
-    totalOwnerTextsSent: 'Individual verified off-market owner SMS sends (Tries 1-3 + unlinked OWNER_TEXT_SENT logs) within [start, end), with unique property count reported separately in metricBreakdowns.',
-    ownerConversationsCount: 'Individual verified off-market owner call attempts (Called Owner Try 1-3) with timestamp within [start, end), with unique property count reported separately in metricBreakdowns.',
+    totalOwnerTextsSent: 'Individual verified off-market owner SMS sends (Text Message Tracker + deduplicated legacy Tries 1-3 + unlinked OWNER_TEXT_SENT logs) within [start, end), with unique property count reported separately in metricBreakdowns.',
+    ownerConversationsCount: 'Individual verified off-market owner call attempts (Phone Call Tracker + deduplicated legacy Called Owner Try 1-3) with timestamp within [start, end), with unique property count reported separately in metricBreakdowns.',
+    ownerLiveConversations: 'Individual live owner conversations logged in OffMarketProperties["Conversation Tracker"] within [start, end), with unique property count reported in metricBreakdowns and offMarketTrackingSummary.',
+    offMarketPhoneStatus: 'Current counts of Phone Number Does Not Work, Wrong Phone Number, and DNC Status properties across active OffMarketProperties.',
     upcomingTasks: 'Open tasks and agent/buyer follow-ups scheduled on or after today midnight Eastern Time.',
   };
 }
@@ -968,8 +1129,12 @@ export function computeAcquisitionDashboardMetrics({
   const effectiveOwnerTextLogs = (ownerTextLogs && ownerTextLogs.length > 0)
     ? ownerTextLogs
     : allLogs.filter(l => l.action_type === 'OWNER_TEXT_SENT');
-  const { textEvents: ownerTextEvents, conversationEvents: ownerConvoEvents } =
-    extractOwnerCommunicationEvents(offMarketProps, effectiveOwnerTextLogs);
+  const {
+    textEvents: ownerTextEvents,
+    conversationEvents: ownerConvoEvents,
+    liveConversationEvents: ownerLiveConvoEvents,
+    phoneStatusSummary,
+  } = extractOwnerCommunicationEvents(offMarketProps, effectiveOwnerTextLogs);
   const ownerTextsSentByUser = Object.fromEntries((users || []).map(u => [u.name, 0]));
   let totalOwnerTextsSent = 0;
   const uniqueOwnerTextProps = new Set();
@@ -992,6 +1157,33 @@ export function computeAcquisitionDashboardMetrics({
       if (ev.propertyId) uniqueOwnerCallProps.add(ev.propertyId);
     }
   }
+
+  let ownerLiveConversationsCount = 0;
+  const uniqueOwnerLiveConvoProps = new Set();
+  for (const ev of ownerLiveConvoEvents) {
+    if (isWithinHalfOpenRange(ev.date, ownerConvosRange.start, ownerConvosRange.end)) {
+      ownerLiveConversationsCount += 1;
+      if (ev.propertyId) uniqueOwnerLiveConvoProps.add(ev.propertyId);
+    }
+  }
+
+  const offMarketTrackingSummary = {
+    textMessages: {
+      eventCount: totalOwnerTextsSent,
+      uniquePropertiesCount: uniqueOwnerTextProps.size,
+      byUser: ownerTextsSentByUser,
+    },
+    phoneCalls: {
+      eventCount: ownerConversationsCount,
+      uniquePropertiesCount: uniqueOwnerCallProps.size,
+    },
+    liveConversations: {
+      eventCount: ownerLiveConversationsCount,
+      uniquePropertiesCount: uniqueOwnerLiveConvoProps.size,
+      totalAllTimeCount: ownerLiveConvoEvents.length,
+    },
+    phoneNumberStatus: phoneStatusSummary,
+  };
 
   const timeframeMetrics = {
     timeframe: defaultTf,
@@ -1146,6 +1338,8 @@ export function computeAcquisitionDashboardMetrics({
       loisSent: { eventCount: totalLoisSent, uniqueDealsCount: uniqueLoiDeals.size },
       ownerTextsSent: { eventCount: totalOwnerTextsSent, uniquePropertiesCount: uniqueOwnerTextProps.size },
       ownerConversations: { eventCount: ownerConversationsCount, uniquePropertiesCount: uniqueOwnerCallProps.size },
+      ownerLiveConversations: { eventCount: ownerLiveConversationsCount, uniquePropertiesCount: uniqueOwnerLiveConvoProps.size, totalAllTimeCount: ownerLiveConvoEvents.length },
+      offMarketPhoneStatus: phoneStatusSummary,
     },
     metricDefinitions: buildMetricDefinitions(),
     dataQuality: {
@@ -1165,6 +1359,7 @@ export function computeAcquisitionDashboardMetrics({
     chartData,
     recentDeals,
     upcomingTasks: slicedUpcomingTasks,
+    offMarketTrackingSummary,
     reportingMetadata,
   };
 }

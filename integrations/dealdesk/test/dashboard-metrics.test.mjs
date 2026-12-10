@@ -411,3 +411,81 @@ test('Scenario 9: Frontend engine and Hosted MCP endpoints (get_dashboard, get_d
   await client.close();
   await server.close();
 });
+
+test('Backfilled Text Message Tracker and Phone Call Tracker entries deduplicate cleanly against legacy Try 1-3 columns without suppressing distinct tracker events', () => {
+  const dec8NoonEst = new Date('2026-12-08T17:00:00.000Z');
+  const offMarketProps = [
+    {
+      id: 950,
+      'Text Message 1 Sent': true,
+      'TMS 1 Date and Time': '2026-12-08T13:00:00.000Z',
+      'Text Message 2 Sent': true,
+      'TMS 2 Date and Time': '2026-12-08T14:00:00.000Z',
+      'Called Owner Try 1': true,
+      'Called Try 1 Date and Time': '2026-12-08T15:00:00.000Z',
+      'Text Message Tracker': [
+        // Distinct new text message logged via Text Message Tracker
+        { id: 'sms-new-1', message: 'I sent a text message to the owner', loggedAt: '2026-12-08T16:30:00.000Z', loggedAtEst: '12/08/2026, 11:30 AM EST', loggedBy: 'Ashar Zakar' },
+        // Second new text message within 1 minute of sms-new-1 (must NOT be suppressed!)
+        { id: 'sms-new-2', message: 'I sent a text message to the owner', loggedAt: '2026-12-08T16:30:30.000Z', loggedAtEst: '12/08/2026, 11:30 AM EST', loggedBy: 'Ashar Zakar' },
+        // Backfilled legacy entries matching Try 1 and Try 2 (must be deduplicated!)
+        { id: 'legacy-sms-try-2', message: 'I sent a text message to the owner', loggedAt: '2026-12-08T14:00:00.000Z', loggedAtEst: '12/08/2026, 9:00 AM EST', loggedBy: 'Ashar Zakar' },
+        { id: 'legacy-sms-try-1', message: 'I sent a text message to the owner', loggedAt: '2026-12-08T13:00:00.000Z', loggedAtEst: '12/08/2026, 8:00 AM EST', loggedBy: 'Ashar Zakar' },
+      ],
+      'Phone Call Tracker': [
+        // Distinct new phone call logged via Phone Call Tracker
+        { id: 'call-new-1', message: 'I called the owner', loggedAt: '2026-12-08T16:45:00.000Z', loggedAtEst: '12/08/2026, 11:45 AM EST' },
+        // Backfilled legacy call entry matching Called Try 1 (must be deduplicated!)
+        { id: 'legacy-call-try-1', message: 'I called the owner', loggedAt: '2026-12-08T15:00:00.000Z', loggedAtEst: '12/08/2026, 10:00 AM EST' },
+      ],
+      'Conversation Tracker': [
+        { id: 'conv-1', message: 'I had a conversation live with the owner', loggedAt: '2026-12-08T16:50:00.000Z', loggedAtEst: '12/08/2026, 11:50 AM EST', loggedBy: 'Ashar Zakar', ownerName: 'Alex Owner', ownerPhoneNumber: '(404) 555-0101' },
+      ],
+      'Phone Number Status': {
+        'Owner 1 Phone Number 1': { status: 'Phone Number Does Not Work', phoneNumber: '(404) 555-0101' },
+      },
+      'DNC Status': true,
+    },
+    {
+      // Property with ONLY tracker arrays (legacy flags false/null)
+      id: 951,
+      'Text Message 1 Sent': false,
+      'Called Owner Try 1': false,
+      'Text Message Tracker': [
+        { id: 'sms-only-1', message: 'I sent a text message to the owner', loggedAt: '2026-12-08T16:50:00.000Z', loggedBy: 'Ashar Zakar' },
+      ],
+      'Phone Call Tracker': [
+        { id: 'call-only-1', message: 'I called the owner', loggedAt: '2026-12-08T16:55:00.000Z' },
+      ],
+      'Phone Number Status': {
+        'Owner 2 Phone Number 1': { status: 'Wrong Phone Number', phoneNumber: '(404) 555-0202' },
+      },
+    },
+  ];
+
+  const metrics = computeAcquisitionDashboardMetrics({
+    offMarketProps,
+    users: [{ id: 'u1', name: 'Ashar Zakar' }],
+    now: dec8NoonEst,
+    timeframes: { default: 'today' },
+  });
+
+  // 2 legacy SMS (950) + 2 new SMS (950) + 1 tracker-only SMS (951) = 5 total texts (NOT 7!)
+  assert.equal(metrics.timeframeMetrics.totalOwnerTextsSent, 5);
+  assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerTextsSent.uniquePropertiesCount, 2);
+
+  // 1 legacy call (950) + 1 new call (950) + 1 tracker-only call (951) = 3 total calls (NOT 4!)
+  assert.equal(metrics.timeframeMetrics.ownerConversationsCount, 3);
+  assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerConversations.uniquePropertiesCount, 2);
+
+  // Live conversations & phone number status / DNC summary
+  assert.equal(metrics.offMarketTrackingSummary.liveConversations.eventCount, 1);
+  assert.equal(metrics.offMarketTrackingSummary.liveConversations.uniquePropertiesCount, 1);
+  assert.deepEqual(metrics.offMarketTrackingSummary.phoneNumberStatus, {
+    totalFlaggedNumbers: 2,
+    doesNotWorkCount: 1,
+    wrongNumberCount: 1,
+    uniquePropertiesWithFlaggedNumbers: 2,
+    dncPropertiesCount: 1,
+  });
+});

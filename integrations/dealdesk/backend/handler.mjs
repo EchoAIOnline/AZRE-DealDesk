@@ -639,6 +639,19 @@ export async function executeOperation(db, input, config) {
       payload['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, req.request_id || '');
       delete payload.projectTracker;
     }
+    if (table === 'Buyers') {
+      for (const [dbKey, camelKey] of [
+        ['Text Message Tracker', 'textMessageTracker'],
+        ['Phone Call Tracker', 'phoneCallTracker'],
+        ['Conversation Tracker', 'conversationTracker'],
+      ]) {
+        if (payload[dbKey] !== undefined || payload[camelKey] !== undefined) {
+          const rawVal = payload[dbKey] !== undefined ? payload[dbKey] : payload[camelKey];
+          payload[dbKey] = Array.isArray(rawVal) ? rawVal : [];
+          delete payload[camelKey];
+        }
+      }
+    }
     if (table === 'PluginTasks') {
       const target = checkDb(await scoped(db, payload.entityType, org).eq('id', payload.entityId).is('pluginArchivedAt', null));
       if (target.length !== 1) fail('NOT_FOUND', 'The task target was not found in this organization.');
@@ -699,7 +712,16 @@ export async function executeOperation(db, input, config) {
         ...(declinedStageSet.has(initialOffer) ? { declinedDate: etDate } : {}),
       };
     } else if (table === 'Buyers') {
-      defaults = { status: 'New Lead', subscriptionStatus: 'Subscribed', notes: [], propertiesBought: 0, 'Project Tracker': [] };
+      defaults = {
+        status: 'New Lead',
+        subscriptionStatus: 'Subscribed',
+        notes: [],
+        propertiesBought: 0,
+        'Project Tracker': [],
+        'Text Message Tracker': [],
+        'Phone Call Tracker': [],
+        'Conversation Tracker': [],
+      };
     } else if (table === 'Agents') {
       defaults = {
         ...(payload.name && !payload.agentFirstName ? splitAgentName(payload.name) : {}),
@@ -795,6 +817,19 @@ export async function executeOperation(db, input, config) {
       const rawTracker = patch['Project Tracker'] !== undefined ? patch['Project Tracker'] : patch.projectTracker;
       patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, String(req.id || ''));
       delete patch.projectTracker;
+    }
+    if (table === 'Buyers') {
+      for (const [dbKey, camelKey] of [
+        ['Text Message Tracker', 'textMessageTracker'],
+        ['Phone Call Tracker', 'phoneCallTracker'],
+        ['Conversation Tracker', 'conversationTracker'],
+      ]) {
+        if (patch[dbKey] !== undefined || patch[camelKey] !== undefined) {
+          const rawVal = patch[dbKey] !== undefined ? patch[dbKey] : patch[camelKey];
+          patch[dbKey] = Array.isArray(rawVal) ? rawVal : [];
+          delete patch[camelKey];
+        }
+      }
     }
     // A nested buy box is a partial edit, not replacement of unrelated criteria.
     if (patch.buyBox) {

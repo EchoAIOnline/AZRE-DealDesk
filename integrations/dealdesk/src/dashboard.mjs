@@ -263,7 +263,7 @@ export async function executeGetCustomDashboards(db, input, org = 'org_azre_0000
         ...(snapshot ? { resolvedWidgets: hydrateCustomDashboardWidgets(widgets, snapshot.widgets) } : {}),
       };
     }),
-    ...(snapshot ? { widgetCatalog: snapshot.widgetCatalog, dispositionMetrics: snapshot.dispositionMetrics, reportingMetadata: snapshot.reportingMetadata } : {}),
+    ...(snapshot ? { widgetCatalog: snapshot.widgetCatalog, dispositionMetrics: snapshot.dispositionMetrics, offMarketTrackingSummary: snapshot.offMarketTrackingSummary, reportingMetadata: snapshot.reportingMetadata } : {}),
     next_offset: hasMore ? args.offset + args.limit : null,
   };
 }
@@ -583,6 +583,7 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
       totalUsers: usersSummary.length,
       users: usersSummary,
     },
+    offMarketTrackingSummary: metrics.offMarketTrackingSummary,
     reportingMetadata: metrics.reportingMetadata,
   };
 }
@@ -640,6 +641,7 @@ export async function executeGetDashboardWidgets(db, input, org, options = {}) {
     widgets: filteredWidgets,
     ...(includesDisposition ? { dispositionMetrics: snapshot.dispositionMetrics } : {}),
     ...(args.include_custom_dashboards ? { customDashboards: dashboards } : {}),
+    offMarketTrackingSummary: snapshot.offMarketTrackingSummary,
     reportingMetadata: snapshot.reportingMetadata,
   };
 }

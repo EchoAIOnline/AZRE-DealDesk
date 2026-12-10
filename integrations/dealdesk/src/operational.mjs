@@ -117,7 +117,7 @@ const crmReadFilter = table =>
   Object.fromEntries(
     (searchFields[table] || []).map(k => [
       k,
-      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Renovation ARV Toggle', 'New Construction ARV Toggle'].includes(k)
+      ['doNotCall', 'investorFriendly', 'agreedToSend', 'unread', 'is_default', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'DNC Status', 'Renovation ARV Toggle', 'New Construction ARV Toggle'].includes(k)
         ? z.boolean().optional()
         : z.string().max(1000).optional(),
     ]),
@@ -658,7 +658,7 @@ async function appendOffMarketNoteFallback(db, { id: targetId, note, category, r
 
   const existingNotes = parseOffMarketNotes(row.Notes);
   const formattedNote = `${new Date().toISOString()} | ChatGPT / DealDesk Hosted | ${category ? `[${category}] ` : ''}${note}`;
-  const nextNotes = [...existingNotes, formattedNote];
+  const nextNotes = [formattedNote, ...existingNotes];
   const updatePatch = {
     Notes: nextNotes,
     ...(row.organization_id == null ? { organization_id: HOSTED_ORG } : {}),
@@ -914,6 +914,19 @@ export async function mutate(db, name, input, identity, source = name) {
     const rawTracker = patch['Project Tracker'] !== undefined ? patch['Project Tracker'] : patch.projectTracker;
     patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, args.request_id || rpcId);
     delete patch.projectTracker;
+  }
+  if (name === 'create_buyer' || name === 'update_buyer') {
+    for (const [dbKey, camelKey] of [
+      ['Text Message Tracker', 'textMessageTracker'],
+      ['Phone Call Tracker', 'phoneCallTracker'],
+      ['Conversation Tracker', 'conversationTracker'],
+    ]) {
+      if (patch[dbKey] !== undefined || patch[camelKey] !== undefined) {
+        const rawVal = patch[dbKey] !== undefined ? patch[dbKey] : patch[camelKey];
+        patch[dbKey] = rawVal === null ? [] : rawVal;
+        delete patch[camelKey];
+      }
+    }
   }
 
   const { data, error } =

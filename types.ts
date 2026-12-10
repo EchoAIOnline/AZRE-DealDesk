@@ -311,6 +311,9 @@ export interface Buyer {
   socialMedia?: string;
   socialMediaLinks?: string[] | any;
   projectTracker?: BuyerProject[];
+  textMessageTracker?: ConversationTrackerEntry[];
+  phoneCallTracker?: ConversationTrackerEntry[];
+  conversationTracker?: ConversationTrackerEntry[];
 }
 
 export interface CalcData {
@@ -443,6 +446,19 @@ export interface PhoneNumberStatusEntry {
   updatedAt?: string | null;
 }
 
+export interface ConversationTrackerEntry {
+  id?: string;
+  message: string;
+  loggedAt: string;
+  loggedAtEst?: string | null;
+  loggedBy?: string | null;
+  ownerName?: string | null;
+  ownerPhoneNumber?: string | null;
+  buyerName?: string | null;
+  buyerPhoneNumber?: string | null;
+  phoneNumber?: string | null;
+}
+
 export interface OffMarketProperty {
   id: number;
   created_at?: string | null;
@@ -556,6 +572,9 @@ export interface OffMarketProperty {
   'DNC Status'?: boolean | null;
   'DNC Date and Time'?: string | Record<string, any> | null;
   'Phone Number Status'?: Record<string, PhoneNumberStatusEntry> | PhoneNumberStatusEntry[] | Record<string, any> | null;
+  'Text Message Tracker'?: ConversationTrackerEntry[] | Record<string, any> | null;
+  'Phone Call Tracker'?: ConversationTrackerEntry[] | Record<string, any> | null;
+  'Conversation Tracker'?: ConversationTrackerEntry[] | Record<string, any> | null;
   'Text Message Templates'?: Record<string, any> | string[] | null;
   'Renovation ARV'?: number | null;
   'Renovation ARV Toggle'?: boolean | null;

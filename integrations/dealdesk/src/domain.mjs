@@ -40,6 +40,22 @@ const phoneNumberStatusSchema = z.union([
   z.record(z.string(), z.union([phoneNumberStatusEntrySchema, phoneNumberStatusValueSchema])),
   z.array(phoneNumberStatusEntrySchema).max(50),
 ]).nullable().describe('Phone number status decisions keyed by owner phone field (e.g. "Owner 1 Phone Number 1"), supporting "Phone Number Does Not Work" and "Wrong Phone Number"; null clears.');
+const conversationTrackerEntrySchema = z.object({
+  id: freeText.optional(),
+  message: freeText,
+  loggedAt: freeText,
+  loggedAtEst: freeText.nullable().optional(),
+  loggedBy: freeText.nullable().optional(),
+  ownerName: freeText.nullable().optional(),
+  ownerPhoneNumber: freeText.nullable().optional(),
+  buyerName: freeText.nullable().optional(),
+  buyerPhoneNumber: freeText.nullable().optional(),
+  phoneNumber: freeText.nullable().optional(),
+}).strict();
+const conversationTrackerSchema = z.union([
+  z.array(z.union([conversationTrackerEntrySchema, freeText])).max(500),
+  jsonRecord,
+]).nullable().describe('Conversation Tracker log entries ("I had a conversation live with the owner" / buyer with EST 12-hour date/time) stored as JSONB; null clears.');
 const optional = shape => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, v.optional()]));
 
 const boundedBuyBox = z.object(optional({
@@ -124,6 +140,19 @@ export function normalizeBuyerProjectTracker(raw, seed = '') {
         ...(item.createdAt ? { createdAt: String(item.createdAt) } : {}),
       };
     });
+}
+
+export function normalizeBuyerCommunicationTracker(raw) {
+  let listVal = raw;
+  if (typeof listVal === 'string') {
+    try {
+      listVal = JSON.parse(listVal);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(listVal)) return [];
+  return listVal;
 }
 
 const fullDealFields = {
@@ -315,6 +344,12 @@ export const offMarketPropertyFields = {
   'Called Try 2 Date and Time': freeText.nullable(),
   'Called Try 3 Date and Time': freeText.nullable(),
   'Phone Number Status': phoneNumberStatusSchema,
+  'Text Message Tracker': conversationTrackerSchema.describe('Text Message Tracker log entries ("I sent a text message to the owner" with EST 12-hour date/time) stored as JSONB; null clears.'),
+  'Phone Call Tracker': conversationTrackerSchema.describe('Phone Call Tracker log entries ("I called the owner" with EST 12-hour date/time) stored as JSONB; null clears.'),
+  'Conversation Tracker': conversationTrackerSchema,
+  Notes: z.union([z.array(freeText).max(2000), freeText]).nullable().describe('Timestamped property notes stored as JSONB array (newest first) or legacy text; null clears.'),
+  'DNC Status': z.boolean().nullable().describe('Do Not Call status for the off-market property owner; true marks as DNC, false or null clears.'),
+  'DNC Date and Time': freeText.nullable().describe('Timestamp when DNC Status was marked (ISO 8601 or formatted date/time string); null clears.'),
   'Text Message Templates': z.union([jsonRecord, z.array(freeText)]).nullable(),
   'Renovation ARV': money.nullable(),
   'Renovation ARV Toggle': z.boolean().nullable(),
@@ -352,6 +387,12 @@ export const fields = {
     lastContactDate: date.nullable(),
     'Project Tracker': z.array(buyerProjectSchema).max(500),
     projectTracker: z.array(buyerProjectSchema).max(500),
+    'Text Message Tracker': conversationTrackerSchema.describe('Text Message Tracker log entries ("I sent a text message to the buyer" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    textMessageTracker: conversationTrackerSchema,
+    'Phone Call Tracker': conversationTrackerSchema.describe('Phone Call Tracker log entries ("I called the buyer" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    phoneCallTracker: conversationTrackerSchema,
+    'Conversation Tracker': conversationTrackerSchema.describe('Conversation Tracker log entries ("I had a conversation live with the buyer" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    conversationTracker: conversationTrackerSchema,
   },
   Agents: {
     name: text,
@@ -577,7 +618,7 @@ export const searchFields = {
   Buyers: ['name', 'companyName', 'email', 'status', 'subscriptionStatus'],
   Agents: ['name', 'email', 'brokerage', 'doNotCall', 'acquisitionManager', 'investorFriendly', 'agreedToSend'],
   Wholesalers: ['name', 'companyName', 'email', 'status', 'wholesalerType', 'subscriptionStatus'],
-  OffMarketProperties: ['City', 'State', 'Zip', 'County', 'Subdivision', 'APN', 'Status', 'Property Type', 'Land Use', 'Owner Type', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'TMS 1 Date and Time', 'TMS 2 Date and Time', 'TMS 3 Date and Time', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Called Try 1 Date and Time', 'Called Try 2 Date and Time', 'Called Try 3 Date and Time', 'Renovation ARV Toggle', 'New Construction ARV Toggle'],
+  OffMarketProperties: ['City', 'State', 'Zip', 'County', 'Subdivision', 'APN', 'Status', 'Property Type', 'Land Use', 'Owner Type', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'TMS 1 Date and Time', 'TMS 2 Date and Time', 'TMS 3 Date and Time', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Called Try 1 Date and Time', 'Called Try 2 Date and Time', 'Called Try 3 Date and Time', 'DNC Status', 'DNC Date and Time', 'Renovation ARV Toggle', 'New Construction ARV Toggle'],
   OffMarketOfferTextMessageGenerator: [],
   PluginTasks: ['entityType', 'entityId', 'status', 'assignee', 'priority'],
   Brokerages: ['name', 'email', 'phone'],
@@ -625,7 +666,7 @@ export const publicFields = {
   Buyers: ['id', 'createdAt', 'dateAdded', ...Object.keys(fields.Buyers), 'notes', 'pluginArchivedAt'],
   Agents: ['id', ...Object.keys(fields.Agents), 'notes', 'pluginArchivedAt'],
   Wholesalers: ['id', 'createdAt', ...Object.keys(fields.Wholesalers), 'notes', 'pluginArchivedAt'],
-  OffMarketProperties: ['id', 'created_at', ...Object.keys(fields.OffMarketProperties), 'Notes', 'pluginArchivedAt'],
+  OffMarketProperties: ['id', 'created_at', ...Object.keys(fields.OffMarketProperties), 'pluginArchivedAt'],
   OffMarketOfferTextMessageGenerator: ['id', ...Object.keys(fields.OffMarketOfferTextMessageGenerator), 'pluginArchivedAt'],
   PluginTasks: ['id', ...Object.keys(fields.PluginTasks), 'createdAt', 'pluginArchivedAt'],
   Brokerages: ['id', 'createdAt', ...Object.keys(fields.Brokerages), 'pluginArchivedAt'],
@@ -671,6 +712,16 @@ export function project(table, record) {
     const parsedTracker = normalizeBuyerProjectTracker(rawTracker);
     out['Project Tracker'] = parsedTracker;
     out.projectTracker = parsedTracker;
+    for (const [dbKey, camelKey] of [
+      ['Text Message Tracker', 'textMessageTracker'],
+      ['Phone Call Tracker', 'phoneCallTracker'],
+      ['Conversation Tracker', 'conversationTracker'],
+    ]) {
+      const rawVal = record[dbKey] !== undefined ? record[dbKey] : record[camelKey];
+      const parsedVal = normalizeBuyerCommunicationTracker(rawVal);
+      out[dbKey] = parsedVal;
+      out[camelKey] = parsedVal;
+    }
   }
   return out;
 }

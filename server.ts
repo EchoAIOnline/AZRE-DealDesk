@@ -1,21 +1,10 @@
 // AZRE DealDesk Server Entry
-import { zillow, sendEmail, geminiComps, geminiChat } from './api/mcp';
-import operateHandler from './api/ai/operate';
-import dashboardWidgetsHandler from './api/dashboard-widgets';
-import { GoogleGenAI, Type } from "@google/genai";
-import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
-import { makeHandler as makeDealDeskPluginHandler } from "./integrations/dealdesk/backend/handler.mjs";
-import { makeHostedHandler, resourceMetadata } from "./integrations/dealdesk/backend/hosted.mjs";
-import { executeGetDashboardWidgets, hydrateCustomDashboardWidgets } from "./integrations/dealdesk/src/dashboard.mjs";
-import { dedupeCustomDashboards } from "./shared/dashboardWidgetCatalog.mjs";
 import express from "express";
 import path from "path";
-import { createServer as createViteServer } from "vite";
-import { SESClient, SendEmailCommand, SendRawEmailCommand } from "@aws-sdk/client-ses";
 
 // Initialize SES client lazily
-let sesClient: SESClient | null = null;
+let sesClient: any = null;
 
 function sanitizeRegion(region: string): string {
   if (!region) return "us-east-2";
@@ -29,16 +18,17 @@ function sanitizeRegion(region: string): string {
   return region.trim();
 }
 
-function getSESClient(): SESClient {
+async function getSESClient() {
   if (!sesClient) {
+    const { SESClient } = await import("@aws-sdk/client-ses");
     const region = process.env.APP_AWS_REGION || process.env.AWS_REGION || "us-east-2";
     const config: any = {
       region: sanitizeRegion(region),
     };
-    
+
     const accessKeyId = process.env.APP_AWS_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID;
     const secretAccessKey = process.env.APP_AWS_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY;
-    
+
     if (accessKeyId && secretAccessKey) {
       config.credentials = {
         accessKeyId: accessKeyId,
@@ -54,24 +44,36 @@ function getSESClient(): SESClient {
     } else {
       console.warn("AWS credentials missing from environment variables. Relying on default AWS provider chain.");
     }
-    
+
     sesClient = new SESClient(config);
   }
   return sesClient;
 }
 
-async function startServer() {
-  const app = express();
-  const PORT = 3000;
-
-  // Set Permissions-Policy header to allow Geolocation
-  app.use((_req, res, next) => {
-    res.setHeader("Permissions-Policy", "geolocation=(self)");
-    next();
-  });
-
-  // Middleware to parse JSON bodies
-  app.use(express.json({ limit: "50mb" }));
+async function mountApiRoutes(app: express.Router) {
+  const [
+    { zillow, sendEmail, geminiComps, geminiChat },
+    { default: operateHandler },
+    { default: dashboardWidgetsHandler },
+    { GoogleGenAI, Type },
+    { createClient },
+    { makeHandler: makeDealDeskPluginHandler },
+    { makeHostedHandler, resourceMetadata },
+    { executeGetDashboardWidgets, hydrateCustomDashboardWidgets },
+    { dedupeCustomDashboards },
+    { SendEmailCommand },
+  ] = await Promise.all([
+    import('./api/mcp'),
+    import('./api/ai/operate'),
+    import('./api/dashboard-widgets'),
+    import('@google/genai'),
+    import('@supabase/supabase-js'),
+    import('./integrations/dealdesk/backend/handler.mjs'),
+    import('./integrations/dealdesk/backend/hosted.mjs'),
+    import('./integrations/dealdesk/src/dashboard.mjs'),
+    import('./shared/dashboardWidgetCatalog.mjs'),
+    import('@aws-sdk/client-ses'),
+  ]);
 
   // API route for Zillow Scraper (BrightData)
   app.post("/api/test-timeout", async (req, res) => {
@@ -232,7 +234,7 @@ async function startServer() {
         return res.status(400).json({ status: 'error', message: 'Missing recipients' });
       }
 
-      const client = getSESClient();
+      const client = await getSESClient();
       
       // Determine sender. Fallback to env var or a hardcoded string if neither is provided.
       const sender = fromAddress || process.env.AWS_SES_FROM_ADDRESS;
@@ -639,6 +641,8 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
         widgetCatalog: snapshot.widgetCatalog,
         widgets: snapshot.widgets,
         dispositionMetrics: snapshot.dispositionMetrics,
+        offMarketTrackingSummary: snapshot.offMarketTrackingSummary,
+        reportingMetadata: snapshot.reportingMetadata,
       });
     } catch (err: any) {
       return res.status(500).json({ status: 'error', message: err?.message || 'Failed to load custom dashboards' });
@@ -735,26 +739,86 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
     return handleLoadCustomDashboards(req, res);
   });
   app.all(['/api/dashboard-widgets', '/api/dashboard/widgets'], (req, res) => dashboardWidgetsHandler(req, res));
+}
 
-  // Vite middleware for development
+async function mountFrontendRoutes(frontendRouter: express.Router) {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: "spa",
     });
-    app.use(vite.middlewares);
+    frontendRouter.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*all', (req, res) => {
+    frontendRouter.use(express.static(distPath));
+    frontendRouter.get('*all', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+}
+
+async function startServer() {
+  const app = express();
+  const portArgIdx = process.argv.indexOf('--port');
+  const cliPort = portArgIdx !== -1 ? Number(process.argv[portArgIdx + 1]) : NaN;
+  const PORT = (Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT)) || 3000;
+
+  // Set Permissions-Policy header to allow Geolocation
+  app.use((_req, res, next) => {
+    res.setHeader("Permissions-Policy", "geolocation=(self)");
+    next();
+  });
+
+  // Middleware to parse JSON bodies
+  app.use(express.json({ limit: "50mb" }));
+
+  const apiRouter = express.Router();
+  const frontendRouter = express.Router();
+
+  const apiReadyPromise = mountApiRoutes(apiRouter).catch((err) => {
+    console.error("Failed to initialize API routes:", err);
+    throw err;
+  });
+  const frontendReadyPromise = mountFrontendRoutes(frontendRouter).catch((err) => {
+    console.error("Failed to initialize frontend middleware:", err);
+    throw err;
+  });
+
+  app.use(async (req, res, next) => {
+    if (
+      req.path.startsWith('/api/') ||
+      req.path === '/api' ||
+      req.path.startsWith('/.well-known/') ||
+      req.path === '/auth/callback'
+    ) {
+      try {
+        await apiReadyPromise;
+      } catch (err: any) {
+        return res.status(500).json({ status: 'error', message: err?.message || 'API initialization failed' });
+      }
+    }
+    next();
+  });
+  app.use(apiRouter);
+
+  app.use(async (_req, res, next) => {
+    try {
+      await frontendReadyPromise;
+    } catch (err: any) {
+      return res.status(500).send(err?.message || 'Frontend initialization failed');
+    }
+    next();
+  });
+  app.use(frontendRouter);
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Fatal error starting server:", err);
+  process.exit(1);
+});
 // Trigger Vercel deployment: Tue Aug 25 01:12:41 AM UTC 2026

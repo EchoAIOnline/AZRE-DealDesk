@@ -168,7 +168,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [createLogs, setCreateLogs] = useState<ActivityLog[]>([]);
     const [loiLogs, setLoiLogs] = useState<ActivityLog[]>([]);
     const [ownerTextLogs, setOwnerTextLogs] = useState<ActivityLog[]>([]);
-    const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>[]>([]);
+    const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time' | 'Text Message Tracker' | 'Phone Call Tracker'>[]>([]);
     const [allUsers, setAllUsers] = useState<UserType[]>([]);
     const [selectedUserForLoi, setSelectedUserForLoi] = useState<string>(currentUser?.name || 'All');
     const [totalLoisTimeframe, setTotalLoisTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
@@ -222,7 +222,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
             try {
                 const PAGE_SIZE = 1000;
-                const rows: Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time'>[] = [];
+                const rows: Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time' | 'Text Message Tracker' | 'Phone Call Tracker'>[] = [];
                 const seenIds = new Set<number>();
                 let from = 0;
 
@@ -256,6 +256,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 'Called Try 1 Date and Time': row['Called Try 1 Date and Time'] ?? null,
                                 'Called Try 2 Date and Time': row['Called Try 2 Date and Time'] ?? null,
                                 'Called Try 3 Date and Time': row['Called Try 3 Date and Time'] ?? null,
+                                'Text Message Tracker': row['Text Message Tracker'] ?? null,
+                                'Phone Call Tracker': row['Phone Call Tracker'] ?? null,
                             });
                         }
                     }

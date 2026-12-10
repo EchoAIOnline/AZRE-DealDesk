@@ -3,7 +3,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { zillow, sendEmail, geminiComps, geminiChat } from "../mcp.js";
 import { validateZillowUrl, mapZillow, safeZillowData } from "../../integrations/dealdesk/src/zillow.mjs";
-import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
+import { DomainError, isPostgrestSafeFilterKey, normalizeBuyerCommunicationTracker, normalizeBuyerProjectTracker, runFilteredQuery } from "../../integrations/dealdesk/src/domain.mjs";
 import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWidgets, executeGetActivityFeed, executeLogActivity } from "../../integrations/dealdesk/src/dashboard.mjs";
 import { dedupeCustomDashboards } from "../../shared/dashboardWidgetCatalog.mjs";
 import {
@@ -24,10 +24,19 @@ function sanitizeRow(table: string, row: any) {
   if (table === "Buyers") {
     const rawTracker = row["Project Tracker"] !== undefined ? row["Project Tracker"] : row.projectTracker;
     const parsedTracker = normalizeBuyerProjectTracker(rawTracker);
+    const smsTracker = normalizeBuyerCommunicationTracker(row["Text Message Tracker"] ?? row.textMessageTracker);
+    const callTracker = normalizeBuyerCommunicationTracker(row["Phone Call Tracker"] ?? row.phoneCallTracker);
+    const convTracker = normalizeBuyerCommunicationTracker(row["Conversation Tracker"] ?? row.conversationTracker);
     return {
       ...row,
       "Project Tracker": parsedTracker,
       projectTracker: parsedTracker,
+      "Text Message Tracker": smsTracker,
+      textMessageTracker: smsTracker,
+      "Phone Call Tracker": callTracker,
+      phoneCallTracker: callTracker,
+      "Conversation Tracker": convTracker,
+      conversationTracker: convTracker,
     };
   }
   if (table !== "Integrations") return row;
@@ -39,11 +48,23 @@ function sanitizeRow(table: string, row: any) {
 function normalizeBuyerWritePayload(payload: any, seed = "") {
   if (Array.isArray(payload)) return payload.map((item, idx) => normalizeBuyerWritePayload(item, `${seed}_${idx}`));
   if (!payload || typeof payload !== "object") return payload;
-  if (payload["Project Tracker"] === undefined && payload.projectTracker === undefined) return payload;
-  const rawTracker = payload["Project Tracker"] !== undefined ? payload["Project Tracker"] : payload.projectTracker;
   const next = { ...payload };
-  next["Project Tracker"] = normalizeBuyerProjectTracker(rawTracker, seed);
-  delete next.projectTracker;
+  if (next["Project Tracker"] !== undefined || next.projectTracker !== undefined) {
+    const rawTracker = next["Project Tracker"] !== undefined ? next["Project Tracker"] : next.projectTracker;
+    next["Project Tracker"] = normalizeBuyerProjectTracker(rawTracker, seed);
+    delete next.projectTracker;
+  }
+  for (const [dbKey, camelKey] of [
+    ["Text Message Tracker", "textMessageTracker"],
+    ["Phone Call Tracker", "phoneCallTracker"],
+    ["Conversation Tracker", "conversationTracker"],
+  ] as const) {
+    if (next[dbKey] !== undefined || next[camelKey] !== undefined) {
+      const rawVal = next[dbKey] !== undefined ? next[dbKey] : next[camelKey];
+      next[dbKey] = rawVal === null ? [] : normalizeBuyerCommunicationTracker(rawVal);
+      delete next[camelKey];
+    }
+  }
   return next;
 }
 
@@ -520,8 +541,14 @@ export default async function handler(req: any, res: any) {
         }
         if (table === "Buyers") {
           insertPayload = normalizeBuyerWritePayload(insertPayload);
-          if (!Array.isArray(insertPayload) && typeof insertPayload === "object" && insertPayload["Project Tracker"] === undefined) {
-            insertPayload = { "Project Tracker": [], ...insertPayload };
+          if (!Array.isArray(insertPayload) && typeof insertPayload === "object") {
+            insertPayload = {
+              "Project Tracker": [],
+              "Text Message Tracker": [],
+              "Phone Call Tracker": [],
+              "Conversation Tracker": [],
+              ...insertPayload,
+            };
           }
         }
         let createResponse = await supabase.from(table).insert(insertPayload).select();

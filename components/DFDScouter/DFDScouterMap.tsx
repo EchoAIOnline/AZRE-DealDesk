@@ -547,10 +547,26 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 return sortBy === 'phone_included_first' ? (aHas ? -1 : 1) : (aHas ? 1 : -1);
             }
 
+            const hasTrackerEntries = (val: unknown): boolean => {
+                if (Array.isArray(val)) return val.length > 0;
+                if (typeof val === 'string') {
+                    const trimmed = val.trim();
+                    if (!trimmed || trimmed === '[]' || trimmed === 'null') return false;
+                    try {
+                        const parsed = JSON.parse(trimmed);
+                        return Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed);
+                    } catch {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
             const hasAnyTextSent = (p: OffMarketProperty) =>
                 isFlagTrue(p['Text Message 1 Sent']) ||
                 isFlagTrue(p['Text Message 2 Sent']) ||
-                isFlagTrue(p['Text Message 3 Sent']);
+                isFlagTrue(p['Text Message 3 Sent']) ||
+                hasTrackerEntries(p['Text Message Tracker']);
 
             if (sortBy === 'sms_sent_first' || sortBy === 'sms_sent_last') {
                 const aSent = hasAnyTextSent(a);
@@ -1762,14 +1778,18 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
 
                                         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100 dark:border-gray-800/80">
                                             {(() => {
+                                                const hasTrackerLog = (val: unknown) =>
+                                                    Array.isArray(val) ? val.length > 0 : typeof val === 'string' && val.trim() !== '' && val.trim() !== '[]' && val.trim() !== 'null';
                                                 const hasAnySmsSent =
                                                     prop['Text Message 1 Sent'] === true ||
                                                     prop['Text Message 2 Sent'] === true ||
-                                                    prop['Text Message 3 Sent'] === true;
+                                                    prop['Text Message 3 Sent'] === true ||
+                                                    hasTrackerLog(prop['Text Message Tracker']);
                                                 const hasAnyCalled =
                                                     isFlagTrue(prop['Called Owner Try 1']) ||
                                                     isFlagTrue(prop['Called Owner Try 2']) ||
-                                                    isFlagTrue(prop['Called Owner Try 3']);
+                                                    isFlagTrue(prop['Called Owner Try 3']) ||
+                                                    hasTrackerLog(prop['Phone Call Tracker']);
                                                 return ownerName || hasOwnerPhone || hasAnySmsSent || hasAnyCalled ? (
                                                 <div className="flex flex-col gap-1 min-w-0">
                                                     {ownerName && (
