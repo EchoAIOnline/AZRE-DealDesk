@@ -224,7 +224,7 @@ export const BuyerBlastCampaignManager: React.FC<BuyerBlastCampaignManagerProps>
             const validAgents = new Set<any>();
             listsByType.agent.forEach(filter => {
                 let filtered = agents || [];
-                if (filter === 'contacted') filtered = filtered.filter(a => a.spokeWithAgent);
+                if (filter === 'contacted') filtered = filtered.filter(a => a.spokeWithAgent || (Array.isArray(a.conversationTracker) && a.conversationTracker.length > 0));
                 else if (filter === 'investor_friendly') filtered = filtered.filter(a => a.investorFriendly);
                 else if (filter === 'agreed_to_send') filtered = filtered.filter(a => a.agreedToSend);
                 else if (filter === 'closed') filtered = filtered.filter(a => a.hasClosedDeals);

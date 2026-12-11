@@ -221,6 +221,9 @@ export interface Agent {
   subscriptionStatus?: 'Subscribed' | 'Unsubscribed'; // New Field
   acquisitionManager?: string;
   doNotCall?: boolean;
+  textMessageTracker?: ConversationTrackerEntry[];
+  phoneCallTracker?: ConversationTrackerEntry[];
+  conversationTracker?: ConversationTrackerEntry[];
 }
 
 export interface WholesalerProperty {
@@ -456,6 +459,8 @@ export interface ConversationTrackerEntry {
   ownerPhoneNumber?: string | null;
   buyerName?: string | null;
   buyerPhoneNumber?: string | null;
+  agentName?: string | null;
+  agentPhoneNumber?: string | null;
   phoneNumber?: string | null;
 }
 
@@ -640,4 +645,82 @@ export interface CustomDashboard {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type PluginTaskEntityType = 'Deals' | 'JVDeals' | 'Buyers' | 'Agents' | 'Wholesalers';
+export type PluginTaskStatus = 'Open' | 'Completed' | 'Canceled';
+export type PluginTaskPriority = 'Low' | 'Normal' | 'High' | 'Urgent';
+
+export type PluginTaskAcknowledgementStage = 'Awaiting Acknowledgement' | 'Acknowledged';
+export type PluginTaskExecutionStage = 'In Progress' | 'Blocked' | 'Ready for Review';
+export type PluginTaskReviewStage = 'Under Review';
+export type PluginTaskResolutionStage =
+  | 'Accepted as Complete'
+  | 'Returned for Correction'
+  | 'Canceled';
+
+export type PluginTaskExecutionGroup =
+  | 'Acknowledgement'
+  | 'Execution Stage'
+  | 'Review Status'
+  | 'Task Resolution'
+  | 'System';
+
+export type PluginTaskExecutionDecision =
+  | 'Awaiting Acknowledgement'
+  | 'Acknowledged'
+  | 'In Progress'
+  | 'Blocked'
+  | 'Ready for Review'
+  | 'Under Review'
+  | 'Accepted as Complete'
+  | 'Returned for Correction'
+  | 'Canceled';
+
+export interface PluginTaskExecutionTrackerEntry {
+  id: string;
+  at: string;
+  actor: string;
+  actorEmail?: string | null;
+  group: PluginTaskExecutionGroup;
+  decision: string;
+  acknowledgementStage?: PluginTaskAcknowledgementStage;
+  executionStage?: PluginTaskExecutionStage | null;
+  reviewStage?: PluginTaskReviewStage | null;
+  resolutionStage?: PluginTaskResolutionStage | null;
+  taskStatus?: PluginTaskStatus;
+  note?: string | null;
+}
+
+export interface PluginTaskOtherData {
+  acknowledgementStage?: PluginTaskAcknowledgementStage;
+  executionStage?: PluginTaskExecutionStage | null;
+  reviewStage?: PluginTaskReviewStage | null;
+  resolutionStage?: PluginTaskResolutionStage | null;
+  taskStatus?: PluginTaskStatus;
+  executionTracker?: PluginTaskExecutionTrackerEntry[];
+  [key: string]: unknown;
+}
+
+export interface PluginTask {
+  id: string;
+  title: string;
+  description?: string | null;
+  entityType: PluginTaskEntityType;
+  entityId: string;
+  dueDate: string;
+  assignee?: string | null;
+  status: PluginTaskStatus;
+  priority: PluginTaskPriority;
+  createdAt?: string;
+  acknowledgementStage: PluginTaskAcknowledgementStage;
+  executionStage?: PluginTaskExecutionStage | null;
+  reviewStage?: PluginTaskReviewStage | null;
+  resolutionStage?: PluginTaskResolutionStage | null;
+  executionTracker?: PluginTaskExecutionTrackerEntry[];
+  otherTaskData?: PluginTaskOtherData | null;
+  pluginArchivedAt?: string | null;
+  _revision?: number;
+}
+
+
 

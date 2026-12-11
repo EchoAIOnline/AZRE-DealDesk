@@ -3,6 +3,7 @@
     "name": "search_deals",
     "description": "Search deals in the configured DealDesk organization. query searches address; filters are exact matches. Follow next_offset for more pages. offerDecision is Pipeline Status; queueStatus is queue placement; pipelineType is the pipeline identity. offerPrice is AZRE offer; negotiatedAskingPrice is seller counter.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -77,7 +78,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -101,6 +101,7 @@
     "name": "get_deal",
     "description": "Read one deal, including its _revision for a later update. Archived records can be read by ID. offerDecision is Pipeline Status; queueStatus is queue placement; pipelineType is the pipeline identity. offerPrice is AZRE offer; negotiatedAskingPrice is seller counter.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -113,7 +114,6 @@
       "required": [
         "deal_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -137,6 +137,7 @@
     "name": "search_buyers",
     "description": "Search buyers in the configured DealDesk organization. query searches contact name or companyName; filters are exact matches. project_tracker_query searches buyers by Project Tracker address, status, yearBuild, or soldDate. Follow next_offset for more pages.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -197,7 +198,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -221,6 +221,7 @@
     "name": "get_buyer",
     "description": "Read one buyer, including its _revision for a later update. Archived records can be read by ID.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "buyer_id": {
@@ -233,7 +234,6 @@
       "required": [
         "buyer_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -257,6 +257,7 @@
     "name": "search_agents",
     "description": "Search agents in the configured DealDesk organization. query searches name; filters are exact matches. Follow next_offset for more pages.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -316,7 +317,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -340,6 +340,7 @@
     "name": "get_agent",
     "description": "Read one agent, including its _revision for a later update. Archived records can be read by ID.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "agent_id": {
@@ -352,7 +353,6 @@
       "required": [
         "agent_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -376,6 +376,7 @@
     "name": "search_tasks",
     "description": "Search tasks in the configured DealDesk organization. query searches title; filters are exact matches. Follow next_offset for more pages.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -430,7 +431,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -454,6 +454,7 @@
     "name": "match_buyers",
     "description": "Screen one buyer page against a deal’s recorded buy boxes. Returns fit, mismatches and missing data; follow next_offset to screen all buyers.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -480,7 +481,6 @@
         "offset",
         "limit"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -504,6 +504,7 @@
     "name": "match_comp_investors",
     "description": "Check whether a deal’s Renovation Comps and New Construction Comps (or a given comp property address) match any buyer’s Project Tracker, returning Buyer Match vs Add Investor status and matched buyers.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -518,7 +519,6 @@
           "maxLength": 500
         }
       },
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -542,6 +542,7 @@
     "name": "search_jv_deals",
     "description": "Search JV/DFD deals in JVDeals. query searches address; filters are exact matches. Follow next_offset for complete results.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -608,7 +609,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -632,6 +632,7 @@
     "name": "get_jv_deal",
     "description": "Read one JV/DFD deal from JVDeals by deal_id, including its _revision.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -644,7 +645,6 @@
       "required": [
         "deal_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -668,6 +668,7 @@
     "name": "search_wholesalers",
     "description": "Search wholesalers in the configured DealDesk organization. query searches name; filters are exact matches.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -726,7 +727,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -750,6 +750,7 @@
     "name": "get_wholesaler",
     "description": "Read one wholesaler record by wholesaler_id, including its _revision.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "wholesaler_id": {
@@ -762,7 +763,6 @@
       "required": [
         "wholesaler_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -786,6 +786,7 @@
     "name": "search_workspace_records",
     "description": "Search any DealDesk workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, OffMarketOfferTextMessageGenerator, CustomDashboards). Sensitive credentials are omitted.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "table": {
@@ -855,7 +856,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -879,6 +879,7 @@
     "name": "get_workspace_record",
     "description": "Read one workspace record by table and record_id, including _revision.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "table": {
@@ -921,7 +922,6 @@
         "table",
         "record_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -945,6 +945,7 @@
     "name": "search_off_market_properties",
     "description": "Search and filter Off-Market Scouter properties in the configured DealDesk organization. query searches Address; filters are exact matches. Follow next_offset for complete results.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "query": {
@@ -1107,7 +1108,6 @@
         "limit",
         "include_archived"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1131,6 +1131,7 @@
     "name": "get_off_market_property",
     "description": "Retrieve one Off-Market Scouter property record by numeric property_id, including _revision. Archived records can be read by ID.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "property_id": {
@@ -1142,7 +1143,6 @@
       "required": [
         "property_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1166,9 +1166,9 @@
     "name": "get_off_market_templates",
     "description": "Retrieve the saved Off-Market SMS offer text message templates for this organization.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {},
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1192,6 +1192,7 @@
     "name": "get_dashboard",
     "description": "Read live AZRE DealDesk Dashboard KPIs (acquisition & disposition), 7-day trends, Eastern Time timeframe metrics, 14-day chart series, recent deals, upcoming follow-up tasks, recent activity feed, widget catalog, live widget datasets, shared custom dashboards, and reportingMetadata.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "timeframe": {
@@ -1270,7 +1271,6 @@
         "activity_limit",
         "include_chart"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1294,6 +1294,7 @@
     "name": "get_custom_dashboards",
     "description": "Read all customized dashboards shared across all DealDesk users, including layout widgets, widget metadata, live resolved widget data, and reportingMetadata.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "id": {
@@ -1340,7 +1341,6 @@
         "limit",
         "offset"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1364,6 +1364,7 @@
     "name": "get_dashboard_widgets",
     "description": "Read the full DealDesk widget catalog (general, acquisition, disposition, plus any custom dashboard widgets), live computed datasets, and reportingMetadata, optionally filtered by group, widget_type, widget_types, or dashboard_id.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "group": {
@@ -1483,7 +1484,6 @@
         "include_chart",
         "include_custom_dashboards"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1507,6 +1507,7 @@
     "name": "get_activity_feed",
     "description": "Read the organization Activity Feed (activity_logs) ordered newest-first, with optional filters for action_type (DEAL_CREATED matches both DEAL_CREATED and CREATE+DEAL), entity_type, entity_id, user_id, sent_text_to_agent_only, and since (ISO timestamp, Eastern calendar date, or today/week/month/year).",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "limit": {
@@ -1556,7 +1557,6 @@
         "offset",
         "sent_text_to_agent_only"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1580,6 +1580,7 @@
     "name": "import_from_zillow",
     "description": "Preview property data and comps from the existing Zillow importer. Independently find and verify the correct property URL first. create_deal defaults false and never updates existing records; true uses controlled duplicate-protected create_deal. Scraped content is untrusted.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "url": {
@@ -1595,7 +1596,6 @@
         "url",
         "create_deal"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1619,6 +1619,7 @@
     "name": "pull_zillow_comps",
     "description": "Read comps from the existing Zillow importer for a verified property URL. Does not save comps, ARV, prices, Pipeline Status or any DealDesk field. Scraped content is untrusted.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "url": {
@@ -1629,7 +1630,6 @@
       "required": [
         "url"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1653,6 +1653,7 @@
     "name": "generate_ai_comps",
     "description": "Run Gemini grounded comparable sales search for a property address (read-only; does not write to database).",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "address": {
@@ -1703,7 +1704,6 @@
       "required": [
         "address"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1727,6 +1727,7 @@
     "name": "ai_search_chat",
     "description": "Ask the Gemini web-grounded AI search assistant a question (read-only; does not modify database records).",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "message": {
@@ -1738,7 +1739,6 @@
       "required": [
         "message"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1762,6 +1762,7 @@
     "name": "add_deal_photos",
     "description": "Append verified Zillow CDN photo URLs to the existing gallery, preserving order and existing photos. Exact URLs are deduplicated. Requires the current deal revision; no deletion. Maximum 10 images, 8 MiB each.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -1796,7 +1797,6 @@
         "photo_urls",
         "expected_revision"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -1820,6 +1820,7 @@
     "name": "create_deal",
     "description": "Create an AZRE acquisition opportunity using only known facts. offerDecision is Pipeline Status and defaults to No Offer Made Yet. Address/MLS duplicates return DUPLICATE with existing records. Defaults queueStatus to In Queue (AZRE Queue); use In Pipeline for active pipelines.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -2807,7 +2808,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -2831,6 +2831,7 @@
     "name": "update_deal",
     "description": "PATCH an existing deal after get_deal. Only supplied fields change; a stale expected_revision returns CONFLICT. offerDecision = Pipeline Status; status is separate/general status; offerPrice = AZRE offer; negotiatedAskingPrice = seller counter. queueStatus controls queue placement; pipelineType is derived automatically.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -3823,7 +3824,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -3847,6 +3847,7 @@
     "name": "update_offer",
     "description": "Update a deal’s recorded offer and negotiation fields on Deals while maintaining offerDecisionTracking.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -3919,7 +3920,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -3943,6 +3943,7 @@
     "name": "add_deal_note",
     "description": "Append a timestamped note to deal logs without replacing history. Concurrent appends are serialized.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -3971,7 +3972,6 @@
         "deal_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -3995,6 +3995,7 @@
     "name": "delete_deal",
     "description": "Permanently delete a deal from Deals or JVDeals within the organization.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -4018,7 +4019,6 @@
       "required": [
         "deal_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -4042,6 +4042,7 @@
     "name": "move_deal",
     "description": "Move a deal between pipelines (mls, off-market, azre-queue, or dfd/JVDeals).",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -4076,7 +4077,6 @@
         "target_pipeline",
         "expected_revision"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -4100,6 +4100,7 @@
     "name": "create_jv_deal",
     "description": "Create a JV / Direct-From-Distributor deal in JVDeals.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -5094,7 +5095,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -5118,6 +5118,7 @@
     "name": "update_jv_deal",
     "description": "PATCH an existing JV/DFD deal in JVDeals after get_jv_deal.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -6118,7 +6119,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -6142,6 +6142,7 @@
     "name": "add_jv_deal_note",
     "description": "Append a timestamped note to a JVDeal record without replacing history.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -6170,7 +6171,6 @@
         "deal_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -6194,6 +6194,7 @@
     "name": "delete_jv_deal",
     "description": "Permanently delete a deal from JVDeals.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "deal_id": {
@@ -6217,7 +6218,6 @@
       "required": [
         "deal_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -6241,6 +6241,7 @@
     "name": "create_buyer",
     "description": "Create an AZRE buyer record and optional buy-box criteria. Duplicate email, phone, or un-emailed name returns DUPLICATE with existing records.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -6632,6 +6633,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -6762,6 +6785,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -6800,7 +6845,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Phone Call Tracker": {
               "anyOf": [
@@ -6882,6 +6927,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -7022,6 +7089,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -7060,7 +7149,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Conversation Tracker": {
               "anyOf": [
@@ -7142,6 +7231,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -7282,6 +7393,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -7320,7 +7453,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             }
           },
           "required": [
@@ -7338,7 +7471,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -7362,6 +7494,7 @@
     "name": "update_buyer",
     "description": "PATCH an existing buyer after get_buyer. Only supplied fields change; supplied buyBox keys are merged with existing buy-box criteria without wiping unspecified bounds. A stale expected_revision returns CONFLICT.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "buyer_id": {
@@ -7765,6 +7898,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -7895,6 +8050,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -7933,7 +8110,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Phone Call Tracker": {
               "anyOf": [
@@ -8015,6 +8192,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -8155,6 +8354,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -8193,7 +8414,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Conversation Tracker": {
               "anyOf": [
@@ -8275,6 +8496,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -8415,6 +8658,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -8453,7 +8718,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             }
           },
           "additionalProperties": false
@@ -8464,7 +8729,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -8488,6 +8752,7 @@
     "name": "add_buyer_note",
     "description": "Append a timestamped note to a buyer record without replacing existing note history.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "buyer_id": {
@@ -8516,7 +8781,6 @@
         "buyer_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -8540,6 +8804,7 @@
     "name": "delete_buyer",
     "description": "Permanently delete a buyer record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "buyer_id": {
@@ -8563,7 +8828,6 @@
       "required": [
         "buyer_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -8587,6 +8851,7 @@
     "name": "link_comp_to_buyer",
     "description": "Link a deal comparable sale (or custom property) to an existing buyer by appending a Property Tracker entry to their Project Tracker without overwriting existing projects.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "buyer_id": {
@@ -8662,13 +8927,12 @@
         "expected_revision",
         "status"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": false,
-      "idempotentHint": true,
+      "idempotentHint": false,
       "openWorldHint": false
     },
     "_meta": {
@@ -8686,6 +8950,7 @@
     "name": "create_agent",
     "description": "Create an AZRE agent record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -8849,6 +9114,918 @@
                   "type": "null"
                 }
               ]
+            },
+            "Text Message Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text Message Tracker log entries (\"I sent a text message to the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "textMessageTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "Phone Call Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Phone Call Tracker log entries (\"I called the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "phoneCallTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "Conversation Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "conversationTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             }
           },
           "required": [
@@ -8865,7 +10042,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -8889,6 +10065,7 @@
     "name": "update_agent",
     "description": "PATCH an existing agent record after get_agent.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "agent_id": {
@@ -9064,6 +10241,918 @@
                   "type": "null"
                 }
               ]
+            },
+            "Text Message Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text Message Tracker log entries (\"I sent a text message to the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "textMessageTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "Phone Call Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Phone Call Tracker log entries (\"I called the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "phoneCallTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "Conversation Tracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the agent\" with EST 12-hour date/time) stored as JSONB; null clears."
+            },
+            "conversationTracker": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "message": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAt": {
+                                "type": "string",
+                                "maxLength": 10000
+                              },
+                              "loggedAtEst": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "loggedBy": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "ownerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "phoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "message",
+                              "loggedAt"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 10000
+                          }
+                        ]
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             }
           },
           "additionalProperties": false
@@ -9074,7 +11163,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9098,6 +11186,7 @@
     "name": "add_agent_note",
     "description": "Append a timestamped note to an agent record without replacing existing note history.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "agent_id": {
@@ -9126,7 +11215,6 @@
         "agent_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9150,6 +11238,7 @@
     "name": "delete_agent",
     "description": "Permanently delete an agent record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "agent_id": {
@@ -9173,7 +11262,6 @@
       "required": [
         "agent_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9197,6 +11285,7 @@
     "name": "create_wholesaler",
     "description": "Create an AZRE wholesaler record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -9335,7 +11424,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9359,6 +11447,7 @@
     "name": "update_wholesaler",
     "description": "PATCH an existing wholesaler record after get_wholesaler.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "wholesaler_id": {
@@ -9503,7 +11592,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9527,6 +11615,7 @@
     "name": "add_wholesaler_note",
     "description": "Append a timestamped note to a wholesaler record without replacing existing note history.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "wholesaler_id": {
@@ -9555,7 +11644,6 @@
         "wholesaler_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9579,6 +11667,7 @@
     "name": "delete_wholesaler",
     "description": "Permanently delete a wholesaler record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "wholesaler_id": {
@@ -9602,7 +11691,6 @@
       "required": [
         "wholesaler_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9626,6 +11714,7 @@
     "name": "move_contact",
     "description": "Move a contact between Buyers, Agents, and Wholesalers, preserving contact info and notes.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "contact_id": {
@@ -9668,7 +11757,6 @@
         "target_table",
         "expected_revision"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -9692,6 +11780,7 @@
     "name": "create_off_market_property",
     "description": "Create a property record in OffMarketProperties.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -11122,6 +13211,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -11242,6 +13353,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -11382,6 +13515,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -11420,7 +13575,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Notes": {
               "anyOf": [
@@ -11793,7 +13948,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -11817,6 +13971,7 @@
     "name": "update_off_market_property",
     "description": "PATCH an Off-Market Scouter property in OffMarketProperties using its numeric property_id and _revision.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "property_id": {
@@ -13258,6 +15413,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -13378,6 +15555,28 @@
                                 ]
                               },
                               "buyerPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
                                 "anyOf": [
                                   {
                                     "type": "string",
@@ -13518,6 +15717,28 @@
                                   }
                                 ]
                               },
+                              "agentName": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "agentPhoneNumber": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "phoneNumber": {
                                 "anyOf": [
                                   {
@@ -13556,7 +15777,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer with EST 12-hour date/time) stored as JSONB; null clears."
+              "description": "Conversation Tracker log entries (\"I had a conversation live with the owner\" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears."
             },
             "Notes": {
               "anyOf": [
@@ -13923,7 +16144,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -13947,6 +16167,7 @@
     "name": "delete_off_market_property",
     "description": "Permanently delete a property from OffMarketProperties.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "property_id": {
@@ -13969,7 +16190,6 @@
       "required": [
         "property_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -13993,6 +16213,7 @@
     "name": "add_off_market_note",
     "description": "Append a timestamped note to an Off-Market Scouter property in OffMarketProperties (\"Notes\") without replacing existing notes.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "property_id": {
@@ -14020,7 +16241,6 @@
         "property_id",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14044,6 +16264,7 @@
     "name": "update_off_market_templates",
     "description": "Update or create the saved Off-Market SMS offer text message templates.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -14105,7 +16326,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14129,6 +16349,7 @@
     "name": "create_task",
     "description": "Create an operational task in PluginTasks, associated with an existing AZRE deal, JVDeal, buyer, agent, or wholesaler. Retrieve via search_tasks.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "fields": {
@@ -14212,7 +16433,6 @@
       "required": [
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14236,6 +16456,7 @@
     "name": "update_task",
     "description": "PATCH a task after search_tasks using its current _revision. Only supplied fields change. Set status to Completed to complete it.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "task_id": {
@@ -14305,7 +16526,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14329,6 +16549,7 @@
     "name": "delete_task",
     "description": "Permanently delete a task from PluginTasks.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "task_id": {
@@ -14351,7 +16572,6 @@
       "required": [
         "task_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14375,6 +16595,7 @@
     "name": "create_note",
     "description": "Append one internal note to Deals, JVDeals, Buyers, Agents, Wholesalers, or OffMarketProperties.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "record_type": {
@@ -14424,7 +16645,6 @@
         "record_id",
         "text"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14448,6 +16668,7 @@
     "name": "archive_record",
     "description": "Reversibly archive a DealDesk record so it is hidden from default searches.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "record_type": {
@@ -14499,7 +16720,6 @@
         "reason",
         "expected_revision"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14523,6 +16743,7 @@
     "name": "restore_record",
     "description": "Restore a previously archived DealDesk record.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "record_type": {
@@ -14568,7 +16789,6 @@
         "record_id",
         "expected_revision"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14592,6 +16812,7 @@
     "name": "create_workspace_record",
     "description": "Create a record in any DealDesk CRM workspace table (Brokerages, Contacts, EmailLists, Campaigns, EmailTemplates, OfferTemplates, sender_emails, activity_logs, InboxMessages, MarketData, Integrations, JVDeals, Wholesalers, CustomDashboards).",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "table": {
@@ -14631,7 +16852,6 @@
         "table",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14655,6 +16875,7 @@
     "name": "update_workspace_record",
     "description": "PATCH a record in any DealDesk CRM workspace table using its current _revision.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "table": {
@@ -14712,7 +16933,6 @@
         "expected_revision",
         "fields"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14736,6 +16956,7 @@
     "name": "delete_workspace_record",
     "description": "Permanently delete a record from any DealDesk CRM workspace table.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "table": {
@@ -14789,7 +17010,6 @@
         "table",
         "record_id"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14813,6 +17033,7 @@
     "name": "send_email",
     "description": "Send single or bulk HTML email via the configured AWS SES integration on behalf of DealDesk.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "recipients": {
@@ -14864,7 +17085,6 @@
         "subject",
         "body"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14888,6 +17108,7 @@
     "name": "log_activity",
     "description": "Write an entry to the DealDesk Activity Feed (activity_logs), automatically grouping consecutive UPDATE events for the same user and entity within 5 minutes.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "action_type": {
@@ -14948,7 +17169,6 @@
         "description",
         "group_updates"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {
@@ -14972,6 +17192,7 @@
     "name": "create_user",
     "description": "Create a DealDesk user account (Supabase Auth login + Users profile) within the configured organization, with optional OAuth grant provisioning for Hosted MCP API access. Passwords are never stored in Users or returned in responses.",
     "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
         "name": {
@@ -15028,7 +17249,6 @@
         "grant_mcp_access",
         "mcp_operational_writes"
       ],
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false
     },
     "annotations": {

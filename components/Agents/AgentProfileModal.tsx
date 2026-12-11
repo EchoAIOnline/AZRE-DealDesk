@@ -1,11 +1,170 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { X, Phone, Mail, Briefcase, MessageSquare, User, Calendar, Save, Upload, Search, Loader2, MapPin, CheckCircle, AlertCircle, Clock, Link, ExternalLink, AlertTriangle, Plus, Home, Pencil, Trash2, ArrowRightLeft } from 'lucide-react';
-import { Agent, Deal, User as UserType } from '../../types';
+import { Agent, ConversationTrackerEntry, Deal, User as UserType } from '../../types';
 import { api } from '../../services/api';
 import { formatPhoneNumber, fetchAgentPhotoFromGAMLS, fetchAgentDetailsFromGAMLS, getLogTimestamp, calculateDaysRemaining, formatCurrency, processPhotoUrl } from '../../services/utils';
 import { ModalFooter, NavigationArrows, UnsavedChangesModal } from '../Shared/ModalComponents';
 import { useAutoSave, SavedNotification } from '../Shared/AutoSave';
+
+const AGENT_TEXT_MESSAGE_LOG_MESSAGE = 'I sent a text message to the agent';
+const AGENT_PHONE_CALL_LOG_MESSAGE = 'I called the agent';
+const AGENT_CONVERSATION_LOG_MESSAGE = 'I had a conversation live with the agent';
+
+const formatAgentTrackerEstTimestamp = (val?: string | null): string => {
+    const parsed = val ? new Date(val) : new Date();
+    if (Number.isNaN(parsed.getTime())) return String(val || '');
+    return parsed.toLocaleString('en-US', {
+        timeZone: 'America/New_York',
+        month: '2-digit',
+        day: '2-digit',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZoneName: 'short',
+    });
+};
+
+const normalizeAgentTrackerLogs = (
+    raw: unknown,
+    fallbackMessage: string,
+    legacyPrefix: string
+): ConversationTrackerEntry[] => {
+    if (!raw) return [];
+    let parsed: any = raw;
+    if (typeof parsed === 'string') {
+        try {
+            parsed = JSON.parse(parsed);
+        } catch {
+            const trimmed = parsed.trim();
+            return trimmed ? [{ message: trimmed, loggedAt: '', loggedAtEst: '' }] : [];
+        }
+    }
+    const items = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)
+            ? parsed.entries
+            : [];
+    const normalized: ConversationTrackerEntry[] = [];
+    for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (typeof item === 'string') {
+            const trimmed = item.trim();
+            if (trimmed) {
+                normalized.push({ id: `${legacyPrefix}-${i}`, message: trimmed, loggedAt: '', loggedAtEst: '' });
+            }
+            continue;
+        }
+        if (!item || typeof item !== 'object') continue;
+        const message =
+            typeof item.message === 'string' && item.message.trim()
+                ? item.message.trim()
+                : typeof item.text === 'string' && item.text.trim()
+                    ? item.text.trim()
+                    : fallbackMessage;
+        const loggedAt =
+            typeof item.loggedAt === 'string'
+                ? item.loggedAt
+                : typeof item.timestamp === 'string'
+                    ? item.timestamp
+                    : typeof item.dateTime === 'string'
+                        ? item.dateTime
+                        : '';
+        const loggedAtEst =
+            typeof item.loggedAtEst === 'string' && item.loggedAtEst.trim()
+                ? item.loggedAtEst.trim()
+                : loggedAt
+                    ? formatAgentTrackerEstTimestamp(loggedAt)
+                    : '';
+        const agentName =
+            typeof item.agentName === 'string' && item.agentName.trim()
+                ? item.agentName.trim()
+                : typeof item.ownerName === 'string' && item.ownerName.trim()
+                    ? item.ownerName.trim()
+                    : undefined;
+        const agentPhoneNumber =
+            typeof item.agentPhoneNumber === 'string' && item.agentPhoneNumber.trim()
+                ? item.agentPhoneNumber.trim()
+                : typeof item.ownerPhoneNumber === 'string' && item.ownerPhoneNumber.trim()
+                    ? item.ownerPhoneNumber.trim()
+                    : typeof item.phoneNumber === 'string' && item.phoneNumber.trim()
+                        ? item.phoneNumber.trim()
+                        : undefined;
+        normalized.push({
+            ...(typeof item.id === 'string' && item.id ? { id: item.id } : {}),
+            message,
+            loggedAt,
+            loggedAtEst,
+            ...(typeof item.loggedBy === 'string' && item.loggedBy.trim()
+                ? { loggedBy: item.loggedBy.trim() }
+                : {}),
+            ...(agentName ? { agentName } : {}),
+            ...(agentPhoneNumber ? { agentPhoneNumber } : {}),
+        });
+    }
+    return normalized;
+};
+
+const mergeLegacyAgentRelationshipIntoTracker = (
+    baseLogs: ConversationTrackerEntry[],
+    inputAgent: Agent,
+    kind: 'sms' | 'conversation'
+): ConversationTrackerEntry[] => {
+    const relDates =
+        inputAgent.agentRelationshipDates && typeof inputAgent.agentRelationshipDates === 'object'
+            ? inputAgent.agentRelationshipDates
+            : {};
+    const flag = kind === 'sms' ? inputAgent.sentTextToAgent : inputAgent.spokeWithAgent;
+    const rawDate = kind === 'sms' ? relDates.sentTextToAgent : relDates.spokeWithAgent;
+    const trimmedDate = typeof rawDate === 'string' ? rawDate.trim() : '';
+    const hasLegacy = flag === true || (flag !== false && Boolean(trimmedDate));
+    if (!hasLegacy) return baseLogs;
+
+    const legacyId = kind === 'sms' ? `legacy-agent-sent-text-${inputAgent.id}` : `legacy-agent-spoke-${inputAgent.id}`;
+    const shortLegacyId = kind === 'sms' ? 'legacy-agent-sent-text' : 'legacy-agent-spoke';
+    const DEDUPE_MS = 2 * 60 * 1000;
+    const existingIds = new Set(baseLogs.map((e) => e.id).filter(Boolean) as string[]);
+    if (existingIds.has(legacyId) || existingIds.has(shortLegacyId)) {
+        return baseLogs;
+    }
+
+    const parsedDate = trimmedDate ? new Date(trimmedDate) : null;
+    const validMs = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.getTime() : NaN;
+    if (Number.isFinite(validMs)) {
+        const hasTimestampMatch = baseLogs.some((e) => {
+            if (!e.loggedAt) return false;
+            const ms = new Date(e.loggedAt).getTime();
+            return Number.isFinite(ms) && Math.abs(ms - validMs) <= DEDUPE_MS;
+        });
+        if (hasTimestampMatch) return baseLogs;
+    } else if (baseLogs.some((e) => e.id?.startsWith(shortLegacyId))) {
+        return baseLogs;
+    }
+
+    const agentDisplayName =
+        (inputAgent.name || `${inputAgent.agentFirstName || ''} ${inputAgent.agentLastName || ''}`).trim() || null;
+    const agentDisplayPhone = (inputAgent.phone || inputAgent.brokeragePhone || '').trim() || null;
+    const legacyEntry: ConversationTrackerEntry = {
+        id: legacyId,
+        message: kind === 'sms' ? AGENT_TEXT_MESSAGE_LOG_MESSAGE : AGENT_CONVERSATION_LOG_MESSAGE,
+        loggedAt: Number.isFinite(validMs) ? new Date(validMs).toISOString() : trimmedDate,
+        loggedAtEst: Number.isFinite(validMs)
+            ? formatAgentTrackerEstTimestamp(new Date(validMs).toISOString())
+            : trimmedDate || 'Legacy Record',
+        ...(inputAgent.acquisitionManager?.trim() ? { loggedBy: inputAgent.acquisitionManager.trim() } : {}),
+        ...(agentDisplayName ? { agentName: agentDisplayName } : {}),
+        ...(agentDisplayPhone ? { agentPhoneNumber: agentDisplayPhone } : {}),
+    };
+
+    const merged = [...baseLogs, legacyEntry];
+    merged.sort((a, b) => {
+        const ta = a.loggedAt ? new Date(a.loggedAt).getTime() : 0;
+        const tb = b.loggedAt ? new Date(b.loggedAt).getTime() : 0;
+        return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+    return merged;
+};
 
 interface AgentProfileModalProps {
     agent: Agent;
@@ -53,6 +212,29 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
             });
             cleanedAgent.notes = cleanedNotes;
         }
+        cleanedAgent.textMessageTracker = mergeLegacyAgentRelationshipIntoTracker(
+            normalizeAgentTrackerLogs(
+                cleanedAgent.textMessageTracker ?? (cleanedAgent as any)['Text Message Tracker'],
+                AGENT_TEXT_MESSAGE_LOG_MESSAGE,
+                'agent-sms'
+            ),
+            cleanedAgent,
+            'sms'
+        );
+        cleanedAgent.phoneCallTracker = normalizeAgentTrackerLogs(
+            cleanedAgent.phoneCallTracker ?? (cleanedAgent as any)['Phone Call Tracker'],
+            AGENT_PHONE_CALL_LOG_MESSAGE,
+            'agent-call'
+        );
+        cleanedAgent.conversationTracker = mergeLegacyAgentRelationshipIntoTracker(
+            normalizeAgentTrackerLogs(
+                cleanedAgent.conversationTracker ?? (cleanedAgent as any)['Conversation Tracker'],
+                AGENT_CONVERSATION_LOG_MESSAGE,
+                'agent-conv'
+            ),
+            cleanedAgent,
+            'conversation'
+        );
         return cleanedAgent;
     };
 
@@ -79,6 +261,10 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
     const [editingNoteIndex, setEditingNoteIndex] = useState<number | null>(null);
     const [tempNoteContent, setTempNoteContent] = useState("");
     const [users, setUsers] = useState<UserType[]>([]);
+    const [isLoggingTextMessage, setIsLoggingTextMessage] = useState(false);
+    const [isLoggingPhoneCall, setIsLoggingPhoneCall] = useState(false);
+    const [isLoggingConversation, setIsLoggingConversation] = useState(false);
+    const [trackerError, setTrackerError] = useState<string | null>(null);
 
     // Scroll Restoration Logic
     useEffect(() => {
@@ -160,7 +346,74 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
         setIsDeleting(false);
         setEditingNoteIndex(null);
         setTempNoteContent("");
+        setTrackerError(null);
+        setIsLoggingTextMessage(false);
+        setIsLoggingPhoneCall(false);
+        setIsLoggingConversation(false);
     }, [agent.id]);
+
+    const handleLogAgentTracker = async (kind: 'text' | 'call' | 'conversation') => {
+        setTrackerError(null);
+        const nowIso = new Date().toISOString();
+        const loggedBy = currentUser?.name?.trim() || currentUser?.email?.trim() || 'User';
+        const agentName =
+            (formDataRef.current.name || `${formDataRef.current.agentFirstName || ''} ${formDataRef.current.agentLastName || ''}`).trim() ||
+            null;
+        const agentPhoneNumber = (formDataRef.current.phone || formDataRef.current.brokeragePhone || '').trim() || null;
+
+        const config =
+            kind === 'text'
+                ? {
+                      field: 'textMessageTracker' as const,
+                      prefix: 'agent-sms',
+                      message: AGENT_TEXT_MESSAGE_LOG_MESSAGE,
+                      setBusy: setIsLoggingTextMessage,
+                  }
+                : kind === 'call'
+                  ? {
+                        field: 'phoneCallTracker' as const,
+                        prefix: 'agent-call',
+                        message: AGENT_PHONE_CALL_LOG_MESSAGE,
+                        setBusy: setIsLoggingPhoneCall,
+                    }
+                  : {
+                        field: 'conversationTracker' as const,
+                        prefix: 'agent-conv',
+                        message: AGENT_CONVERSATION_LOG_MESSAGE,
+                        setBusy: setIsLoggingConversation,
+                    };
+
+        const newEntry: ConversationTrackerEntry = {
+            id: `${config.prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            message: config.message,
+            loggedAt: nowIso,
+            loggedAtEst: formatAgentTrackerEstTimestamp(nowIso),
+            loggedBy,
+            agentName,
+            agentPhoneNumber,
+        };
+
+        const currentEntries = Array.isArray(formDataRef.current[config.field])
+            ? (formDataRef.current[config.field] as ConversationTrackerEntry[])
+            : [];
+        const nextEntries = [newEntry, ...currentEntries];
+        const newData: Agent = {
+            ...formDataRef.current,
+            [config.field]: nextEntries,
+        };
+
+        setFormData(newData);
+        config.setBusy(true);
+        try {
+            await saveData(newData);
+            setShowSavedNotification(true);
+            setTimeout(() => setShowSavedNotification(false), 1000);
+        } catch (err: any) {
+            setTrackerError(err?.message || 'Failed to save tracker log.');
+        } finally {
+            config.setBusy(false);
+        }
+    };
 
     const handleCloseClick = () => {
         const currentJson = JSON.stringify(formDataRef.current);
@@ -773,14 +1026,7 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
                                 <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wider border-b border-gray-200 dark:border-gray-700 pb-2 mb-4 flex items-center gap-2">
                                     <User size={16}/> Agent Relationship
                                 </h3>
-                                <div className="grid grid-cols-1 md:grid-cols-4 auto-rows-fr gap-3">
-                                        <RelationshipButton 
-                                            label="Sent Text To Agent" 
-                                            active={!!formData.sentTextToAgent} 
-                                            date={formData.agentRelationshipDates?.sentTextToAgent}
-                                            onClick={() => handleRelationshipToggle('sentTextToAgent', 'sentTextToAgent')}
-                                            colorClass="bg-pink-600 text-white border-pink-600 hover:bg-pink-500"
-                                        />
+                                <div className="grid grid-cols-1 md:grid-cols-3 auto-rows-fr gap-3">
                                         <RelationshipButton 
                                             label="Agent Responded To Text" 
                                             active={!!formData.agentRespondedToText} 
@@ -803,13 +1049,6 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
                                             colorClass="bg-purple-600 text-white border-purple-600 hover:bg-purple-500"
                                         />
                                         <RelationshipButton 
-                                            label="Spoke With Agent" 
-                                            active={!!formData.spokeWithAgent} 
-                                            date={formData.agentRelationshipDates?.spokeWithAgent}
-                                            onClick={() => handleRelationshipToggle('spokeWithAgent', 'spokeWithAgent')}
-                                            colorClass="bg-orange-600 text-white border-orange-600 hover:bg-orange-500"
-                                        />
-                                        <RelationshipButton 
                                             label="Agent Sent Deal" 
                                             active={!!formData.agentSentDeal} 
                                             date={formData.agentRelationshipDates?.agentSentDeal}
@@ -830,6 +1069,111 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
                                             onClick={() => handleRelationshipToggle('doNotCall', 'doNotCall')}
                                             colorClass="bg-red-600 text-white border-red-600 hover:bg-red-500"
                                         />
+                                </div>
+
+                                {trackerError && (
+                                    <div className="mt-3 text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded px-2.5 py-1.5">
+                                        {trackerError}
+                                    </div>
+                                )}
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-4">
+                                    {(
+                                        [
+                                            {
+                                                key: 'text',
+                                                title: 'Text Message Tracker',
+                                                buttonLabel: 'Log Text Message',
+                                                emptyLabel: 'No text messages logged yet.',
+                                                entries: formData.textMessageTracker || [],
+                                                isBusy: isLoggingTextMessage,
+                                                Icon: MessageSquare,
+                                            },
+                                            {
+                                                key: 'call',
+                                                title: 'Phone Call Tracker',
+                                                buttonLabel: 'Log Phone Call',
+                                                emptyLabel: 'No phone calls logged yet.',
+                                                entries: formData.phoneCallTracker || [],
+                                                isBusy: isLoggingPhoneCall,
+                                                Icon: Phone,
+                                            },
+                                            {
+                                                key: 'conversation',
+                                                title: 'Conversation Tracker',
+                                                buttonLabel: 'Log Conversation',
+                                                emptyLabel: 'No conversations logged yet.',
+                                                entries: formData.conversationTracker || [],
+                                                isBusy: isLoggingConversation,
+                                                Icon: MessageSquare,
+                                            },
+                                        ] as const
+                                    ).map((tracker) => {
+                                        const TrackerIcon = tracker.Icon;
+                                        return (
+                                            <div
+                                                key={tracker.key}
+                                                className="rounded-lg border border-gray-200 dark:border-gray-700/80 bg-white dark:bg-gray-800/80 overflow-hidden flex flex-col min-w-0 shadow-sm"
+                                            >
+                                                <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-gray-100/80 dark:bg-gray-900/60 border-b border-gray-200 dark:border-gray-700/70">
+                                                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-600 dark:text-gray-300 truncate">
+                                                        {tracker.title}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation}
+                                                        onClick={() => handleLogAgentTracker(tracker.key)}
+                                                        className="px-2 py-0.5 text-[10.5px] font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1 disabled:opacity-60 transition-colors shrink-0"
+                                                    >
+                                                        {tracker.isBusy ? (
+                                                            <Loader2 size={11} className="animate-spin shrink-0" />
+                                                        ) : (
+                                                            <TrackerIcon size={11} className="shrink-0" />
+                                                        )}
+                                                        <span>{tracker.buttonLabel}</span>
+                                                    </button>
+                                                </div>
+
+                                                <div className="h-[112px] overflow-y-auto px-2.5 py-1.5 divide-y divide-gray-100 dark:divide-gray-700/50">
+                                                    {tracker.entries.length === 0 ? (
+                                                        <div className="h-full flex items-center justify-center text-[11px] text-gray-400 dark:text-gray-500 text-center">
+                                                            {tracker.emptyLabel}
+                                                        </div>
+                                                    ) : (
+                                                        tracker.entries.map((entry, idx) => {
+                                                            const metaParts = [
+                                                                entry.loggedBy ? `User: ${entry.loggedBy}` : null,
+                                                                entry.agentName ? `Agent: ${entry.agentName}` : null,
+                                                                entry.agentPhoneNumber || entry.phoneNumber || null,
+                                                            ].filter(Boolean);
+                                                            return (
+                                                                <div
+                                                                    key={entry.id || `${entry.loggedAt}-${idx}`}
+                                                                    className="py-1.5 first:pt-0 last:pb-0 space-y-0.5"
+                                                                >
+                                                                    <div className="flex items-start justify-between gap-2 text-[10.5px] leading-tight">
+                                                                        <span className="text-gray-800 dark:text-gray-100 font-medium">
+                                                                            {entry.message}
+                                                                        </span>
+                                                                        {entry.loggedAtEst && (
+                                                                            <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
+                                                                                {entry.loggedAtEst}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    {metaParts.length > 0 && (
+                                                                        <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
+                                                                            {metaParts.join(' • ')}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </section>
                     </div>

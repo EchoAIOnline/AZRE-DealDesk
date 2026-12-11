@@ -223,6 +223,25 @@ const processIncomingItem = (item: any, tableName: string) => {
         } else if (!processed.name || String(processed.name).trim() === '' || String(processed.name) === 'null' || String(processed.name) === 'undefined') {
             processed.name = '';
         }
+        const normalizeAgentTrackerField = (camelKey: string, dbKey: string) => {
+            const raw = processed[dbKey] ?? processed[camelKey];
+            if (typeof raw === 'string') {
+                try {
+                    const parsed = JSON.parse(raw);
+                    processed[camelKey] = Array.isArray(parsed) ? parsed : [];
+                } catch {
+                    processed[camelKey] = [];
+                }
+            } else if (Array.isArray(raw)) {
+                processed[camelKey] = raw;
+            } else {
+                processed[camelKey] = [];
+            }
+            delete processed[dbKey];
+        };
+        normalizeAgentTrackerField('textMessageTracker', 'Text Message Tracker');
+        normalizeAgentTrackerField('phoneCallTracker', 'Phone Call Tracker');
+        normalizeAgentTrackerField('conversationTracker', 'Conversation Tracker');
     }
     
     // Process CustomDashboards
@@ -436,6 +455,28 @@ export const api = {
                 const parts = payload.name.split(' ');
                 payload.agentFirstName = parts[0];
                 payload.agentLastName = parts.slice(1).join(' ');
+            }
+            for (const [camelKey, dbKey] of [
+                ['textMessageTracker', 'Text Message Tracker'],
+                ['phoneCallTracker', 'Phone Call Tracker'],
+                ['conversationTracker', 'Conversation Tracker'],
+            ] as const) {
+                const rawVal = payload[camelKey] ?? payload[dbKey];
+                if (rawVal !== undefined) {
+                    let normalizedArr: any[] = [];
+                    if (Array.isArray(rawVal)) {
+                        normalizedArr = rawVal;
+                    } else if (typeof rawVal === 'string') {
+                        try {
+                            const parsed = JSON.parse(rawVal);
+                            if (Array.isArray(parsed)) normalizedArr = parsed;
+                        } catch {
+                            normalizedArr = [];
+                        }
+                    }
+                    payload[dbKey] = normalizedArr;
+                }
+                delete payload[camelKey];
             }
             // Remove name if the db doesn't have it, but wait, if it does, it's fine
         }
@@ -710,6 +751,28 @@ export const api = {
                     const parts = payload.name.split(' ');
                     payload.agentFirstName = parts[0];
                     payload.agentLastName = parts.slice(1).join(' ');
+                }
+                for (const [camelKey, dbKey] of [
+                    ['textMessageTracker', 'Text Message Tracker'],
+                    ['phoneCallTracker', 'Phone Call Tracker'],
+                    ['conversationTracker', 'Conversation Tracker'],
+                ] as const) {
+                    const rawVal = payload[camelKey] ?? payload[dbKey];
+                    if (rawVal !== undefined) {
+                        let normalizedArr: any[] = [];
+                        if (Array.isArray(rawVal)) {
+                            normalizedArr = rawVal;
+                        } else if (typeof rawVal === 'string') {
+                            try {
+                                const parsed = JSON.parse(rawVal);
+                                if (Array.isArray(parsed)) normalizedArr = parsed;
+                            } catch {
+                                normalizedArr = [];
+                            }
+                        }
+                        payload[dbKey] = normalizedArr;
+                    }
+                    delete payload[camelKey];
                 }
             }
             if (table === 'Buyers') {

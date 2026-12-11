@@ -506,6 +506,11 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
     ...(t.entityType ? { entityType: t.entityType } : {}),
     ...(t.entityId ? { entityId: t.entityId } : {}),
     ...(t.priority ? { priority: t.priority } : {}),
+    ...(t.status ? { status: t.status } : {}),
+    ...(t.acknowledgementStage ? { acknowledgementStage: t.acknowledgementStage } : {}),
+    ...(t.executionStage !== undefined ? { executionStage: t.executionStage } : {}),
+    ...(t.reviewStage !== undefined ? { reviewStage: t.reviewStage } : {}),
+    ...(t.resolutionStage !== undefined ? { resolutionStage: t.resolutionStage } : {}),
   }));
 
   const recentActivity = activityRows

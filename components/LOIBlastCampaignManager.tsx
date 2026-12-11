@@ -174,7 +174,7 @@ export const LOIBlastCampaignManager: React.FC<LOIBlastCampaignManagerProps> = (
                 if (type === 'buyer') {
                     filtered = source.filter(b => b.status && b.status.includes(filter));
                 } else if (type === 'agent') {
-                    if (filter === 'contacted') filtered = source.filter(a => a.spokeWithAgent);
+                    if (filter === 'contacted') filtered = source.filter(a => a.spokeWithAgent || (Array.isArray(a.conversationTracker) && a.conversationTracker.length > 0));
                     else if (filter === 'investor_friendly') filtered = source.filter(a => a.investorFriendly);
                     else if (filter === 'agreed_to_send') filtered = source.filter(a => a.agreedToSend);
                     else if (filter === 'closed') filtered = source.filter(a => a.hasClosedDeals);
@@ -569,7 +569,7 @@ export const LOIBlastCampaignManager: React.FC<LOIBlastCampaignManagerProps> = (
             label: "Agent Database",
             items: [
                 { id: 'agent:all', name: 'All Agents', count: (agents || []).length },
-                { id: 'agent:contacted', name: 'Contacted Already', count: (agents || []).filter(a => a.spokeWithAgent).length },
+                { id: 'agent:contacted', name: 'Contacted Already', count: (agents || []).filter(a => a.spokeWithAgent || (Array.isArray(a.conversationTracker) && a.conversationTracker.length > 0)).length },
                 { id: 'agent:investor_friendly', name: 'Investor Friendly', count: (agents || []).filter(a => a.investorFriendly).length },
                 { id: 'agent:agreed_to_send', name: 'Agreed to Send', count: (agents || []).filter(a => a.agreedToSend).length },
                 { id: 'agent:closed', name: 'Closed With AZRE', count: (agents || []).filter(a => a.hasClosedDeals).length },

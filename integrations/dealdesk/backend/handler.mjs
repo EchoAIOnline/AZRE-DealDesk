@@ -24,6 +24,12 @@ import { executeGetDashboard, executeGetCustomDashboards, executeGetDashboardWid
 import { createUserDirect } from '../src/users.mjs';
 import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 import {
+  projectPluginTaskRow,
+  matchesPluginTaskFilters,
+  buildCreateTaskPayload,
+  buildUpdateTaskPatch,
+} from '../../../shared/taskLifecycle.mjs';
+import {
   findBuyersMatchingAddress,
   findCompBuyerMatchesForDeal,
   doesBuyerProjectTrackerMatchQuery,
@@ -604,6 +610,24 @@ export async function executeOperation(db, input, config) {
             (!req.query || doesBuyerNameOrCompanyMatchQuery(row, req.query)) &&
             (!req.project_tracker_query || doesBuyerProjectTrackerMatchQuery(row, req.project_tracker_query))
         : null;
+    const taskStageFilterKeys = new Set([
+      'status',
+      'acknowledgementStage',
+      'executionStage',
+      'reviewStage',
+      'resolutionStage',
+    ]);
+    const taskPredicate =
+      table === 'PluginTasks' &&
+      Object.entries(req.filters || {}).some(([k, v]) => taskStageFilterKeys.has(k) && v !== undefined)
+        ? row => matchesPluginTaskFilters(projectPluginTaskRow(row), req.filters || {})
+        : null;
+    const effectiveFilters =
+      table === 'PluginTasks'
+        ? Object.fromEntries(
+            Object.entries(req.filters || {}).filter(([k]) => !taskStageFilterKeys.has(k))
+          )
+        : req.filters || {};
     const { rows, hasMore } = await runFilteredQuery({
       buildQuery: () => {
         let q = scoped(db, table, org);
@@ -616,8 +640,8 @@ export async function executeOperation(db, input, config) {
         }
         return q.order(table === 'Buyers' ? 'name' : 'id', { ascending: true });
       },
-      filters: req.filters || {},
-      predicate: buyerSearchPredicate,
+      filters: effectiveFilters,
+      predicate: buyerSearchPredicate || taskPredicate,
       offset: req.offset,
       limit: req.limit,
       onError: error => checkDb({ data: null, error }),
@@ -639,7 +663,7 @@ export async function executeOperation(db, input, config) {
       payload['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, req.request_id || '');
       delete payload.projectTracker;
     }
-    if (table === 'Buyers') {
+    if (table === 'Buyers' || table === 'Agents') {
       for (const [dbKey, camelKey] of [
         ['Text Message Tracker', 'textMessageTracker'],
         ['Phone Call Tracker', 'phoneCallTracker'],
@@ -728,20 +752,30 @@ export async function executeOperation(db, input, config) {
         subscriptionStatus: 'Subscribed',
         notes: [],
         closedDealIds: [],
+        'Text Message Tracker': [],
+        'Phone Call Tracker': [],
+        'Conversation Tracker': [],
       };
     } else if (table === 'Wholesalers') {
       defaults = { status: 'New', subscriptionStatus: 'Subscribed', notes: [], properties: [], closedDealIds: [] };
     } else if (table === 'OffMarketProperties') {
       defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Interested': false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
-    } else if (table === 'PluginTasks') {
-      defaults = { status: 'Open' };
     } else if (table === 'CustomDashboards') {
       defaults = { widgets: [], is_default: false, createdAt: nowIso, updatedAt: nowIso };
     }
 
-    const rowToInsert = (isBigintPk || isCustomDashboards)
-      ? { ...defaults, ...payload, organization_id: org }
-      : { ...defaults, ...payload, id: req.request_id, organization_id: org };
+    const rowToInsert =
+      table === 'PluginTasks'
+        ? buildCreateTaskPayload({
+            payload,
+            orgId: org,
+            actorName: 'DealDesk plugin',
+            taskId: req.request_id || randomUUID(),
+            nowIso,
+          })
+        : (isBigintPk || isCustomDashboards)
+          ? { ...defaults, ...payload, organization_id: org }
+          : { ...defaults, ...payload, id: req.request_id, organization_id: org };
 
     const rows = checkDb(await db.from(table).insert(rowToInsert).select('*'));
     if (rows.length !== 1) fail('UNEXPECTED_RESULT', 'The create did not return exactly one record. Verify by request_id before retrying.');
@@ -818,7 +852,7 @@ export async function executeOperation(db, input, config) {
       patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, String(req.id || ''));
       delete patch.projectTracker;
     }
-    if (table === 'Buyers') {
+    if (table === 'Buyers' || table === 'Agents') {
       for (const [dbKey, camelKey] of [
         ['Text Message Tracker', 'textMessageTracker'],
         ['Phone Call Tracker', 'phoneCallTracker'],
@@ -838,6 +872,14 @@ export async function executeOperation(db, input, config) {
         try { previous = JSON.parse(previous); } catch { fail('INVALID_RECORD', 'Existing buy box needs repair before editing.'); }
       }
       patch.buyBox = fields.Buyers.buyBox.parse({ ...previous, ...patch.buyBox });
+    }
+    if (table === 'PluginTasks') {
+      patch = buildUpdateTaskPatch({
+        currentRow: row,
+        patchFields: patch,
+        actorName: 'DealDesk plugin',
+        transitionNote: patch.transitionNote ?? null,
+      }).dbPatch;
     }
   } else if (req.action === 'append_note') {
     if (!recordTypes.includes(table) || !req.note) {

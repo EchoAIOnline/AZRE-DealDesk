@@ -6,6 +6,7 @@ import {
   Calendar,
   Calculator,
   FileCode2,
+  CheckSquare,
   X,
 } from 'lucide-react';
 import { PageNavBar } from '../Shared/PageNavBar';
@@ -14,23 +15,30 @@ import { LoiDesigner } from '../LoiDesigner/LoiDesigner';
 import { CalendarView } from '../Calendar/CalendarView';
 import { DealAnalyzer } from '../DealAnalyzer/DealAnalyzer';
 import { HarListBuilder } from './HarListBuilder';
-import { Agent, Buyer } from '../../types';
+import { TasksManager } from '../Tasks/TasksManager';
+import { Agent, Buyer, Deal, Wholesaler, User } from '../../types';
 
 export type AzreToolId =
   | 'market-oracle'
   | 'loi-designer'
   | 'calendar'
   | 'deal-analyzer'
-  | 'har-list-builder';
+  | 'har-list-builder'
+  | 'tasks';
 
 interface AzreToolsViewProps {
   initialTool?: AzreToolId | null;
+  deals?: Deal[];
   agents: Agent[];
   buyers: Buyer[];
+  wholesalers?: Wholesaler[];
+  currentUser?: User | null;
   onUpdateAgent: (agentId: string, updates: Partial<Agent>) => void;
   onUpdateBuyer: (id: string | number, updates: Partial<Buyer>) => void;
+  onViewDeal?: (deal: Deal) => void;
   onViewAgent: (agent: Agent) => void;
   onViewBuyer: (buyer: Buyer) => void;
+  onViewWholesaler?: (wholesaler: Wholesaler) => void;
   onAddDealFromAnalyzer: (address: string, offerPrice: number) => void;
 }
 
@@ -102,16 +110,32 @@ const TOOLS: ToolDefinition[] = [
     iconText: 'text-white',
     accentGlow: 'group-hover:shadow-cyan-500/30',
   },
+  {
+    id: 'tasks',
+    name: 'Tasks',
+    subtitle: 'Create & edit CRM tasks',
+    icon: <CheckSquare size={34} strokeWidth={1.9} />,
+    headerIcon: <CheckSquare size={18} />,
+    iconBg: 'bg-gradient-to-br from-rose-500 to-pink-600',
+    iconBorder: 'border-rose-400/40',
+    iconText: 'text-white',
+    accentGlow: 'group-hover:shadow-rose-500/30',
+  },
 ];
 
 export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
   initialTool = null,
+  deals = [],
   agents,
   buyers,
+  wholesalers = [],
+  currentUser = null,
   onUpdateAgent,
   onUpdateBuyer,
+  onViewDeal,
   onViewAgent,
   onViewBuyer,
+  onViewWholesaler,
   onAddDealFromAnalyzer,
 }) => {
   const [activeTool, setActiveTool] = useState<AzreToolId | null>(initialTool);
@@ -232,6 +256,19 @@ export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
                 <DealAnalyzer onAddDeal={onAddDealFromAnalyzer} />
               )}
               {activeTool === 'har-list-builder' && <HarListBuilder />}
+              {activeTool === 'tasks' && (
+                <TasksManager
+                  deals={deals}
+                  agents={agents}
+                  buyers={buyers}
+                  wholesalers={wholesalers}
+                  currentUser={currentUser}
+                  onViewDeal={onViewDeal}
+                  onViewAgent={onViewAgent}
+                  onViewBuyer={onViewBuyer}
+                  onViewWholesaler={onViewWholesaler}
+                />
+              )}
             </div>
           </div>
         </div>

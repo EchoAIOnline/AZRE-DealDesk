@@ -409,6 +409,9 @@ export default function App() {
             ...a,
             subscriptionStatus: a.subscriptionStatus || 'Subscribed',
             notes: Array.isArray(a.notes) ? a.notes : [],
+            textMessageTracker: Array.isArray(a.textMessageTracker) ? a.textMessageTracker : [],
+            phoneCallTracker: Array.isArray(a.phoneCallTracker) ? a.phoneCallTracker : [],
+            conversationTracker: Array.isArray(a.conversationTracker) ? a.conversationTracker : [],
             nextFollowUpDate: a.nextFollowUpDate ? String(a.nextFollowUpDate).split('T')[0] : null,
             lastContactDate: a.lastContactDate ? String(a.lastContactDate).split('T')[0] : null,
         }));
@@ -2646,36 +2649,68 @@ export default function App() {
                } />
                <Route path="/azre-tools" element={
                  <AzreToolsView
+                    deals={deals}
                     agents={agents}
                     buyers={buyers}
+                    wholesalers={wholesalers}
+                    currentUser={currentUser}
                     onUpdateAgent={handleUpdateAgent}
                     onUpdateBuyer={(id, updates) => handleUpdateBuyer(String(id), updates)}
-                    onViewAgent={(agent) => setViewingAgent(agent)}
-                    onViewBuyer={(buyer) => { setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewDeal={(deal) => { setDealModalZIndex('z-[120]'); setEditingDeal(deal); }}
+                    onViewAgent={(agent) => { setAgentModalZIndex('z-[140]'); setViewingAgent(agent); }}
+                    onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewWholesaler={(wholesaler) => { setEditingWholesaler(wholesaler); setShowAddWholesalerModal(true); }}
+                    onAddDealFromAnalyzer={(address, offerPrice) => handleAddDeal({ address, offerPrice, pipelineType: "mls" })}
+                 />
+               } />
+               <Route path="/tasks" element={
+                 <AzreToolsView
+                    initialTool="tasks"
+                    deals={deals}
+                    agents={agents}
+                    buyers={buyers}
+                    wholesalers={wholesalers}
+                    currentUser={currentUser}
+                    onUpdateAgent={handleUpdateAgent}
+                    onUpdateBuyer={(id, updates) => handleUpdateBuyer(String(id), updates)}
+                    onViewDeal={(deal) => { setDealModalZIndex('z-[120]'); setEditingDeal(deal); }}
+                    onViewAgent={(agent) => { setAgentModalZIndex('z-[140]'); setViewingAgent(agent); }}
+                    onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewWholesaler={(wholesaler) => { setEditingWholesaler(wholesaler); setShowAddWholesalerModal(true); }}
                     onAddDealFromAnalyzer={(address, offerPrice) => handleAddDeal({ address, offerPrice, pipelineType: "mls" })}
                  />
                } />
                <Route path="/offer-builder" element={
                  <AzreToolsView
                     initialTool="loi-designer"
+                    deals={deals}
                     agents={agents}
                     buyers={buyers}
+                    wholesalers={wholesalers}
+                    currentUser={currentUser}
                     onUpdateAgent={handleUpdateAgent}
                     onUpdateBuyer={(id, updates) => handleUpdateBuyer(String(id), updates)}
-                    onViewAgent={(agent) => setViewingAgent(agent)}
-                    onViewBuyer={(buyer) => { setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewDeal={(deal) => { setDealModalZIndex('z-[120]'); setEditingDeal(deal); }}
+                    onViewAgent={(agent) => { setAgentModalZIndex('z-[140]'); setViewingAgent(agent); }}
+                    onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewWholesaler={(wholesaler) => { setEditingWholesaler(wholesaler); setShowAddWholesalerModal(true); }}
                     onAddDealFromAnalyzer={(address, offerPrice) => handleAddDeal({ address, offerPrice, pipelineType: "mls" })}
                  />
                } />
                <Route path="/market-analyzer" element={
                  <AzreToolsView
                     initialTool="market-oracle"
+                    deals={deals}
                     agents={agents}
                     buyers={buyers}
+                    wholesalers={wholesalers}
+                    currentUser={currentUser}
                     onUpdateAgent={handleUpdateAgent}
                     onUpdateBuyer={(id, updates) => handleUpdateBuyer(String(id), updates)}
-                    onViewAgent={(agent) => setViewingAgent(agent)}
-                    onViewBuyer={(buyer) => { setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewDeal={(deal) => { setDealModalZIndex('z-[120]'); setEditingDeal(deal); }}
+                    onViewAgent={(agent) => { setAgentModalZIndex('z-[140]'); setViewingAgent(agent); }}
+                    onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onViewWholesaler={(wholesaler) => { setEditingWholesaler(wholesaler); setShowAddWholesalerModal(true); }}
                     onAddDealFromAnalyzer={(address, offerPrice) => handleAddDeal({ address, offerPrice, pipelineType: "mls" })}
                  />
                } />

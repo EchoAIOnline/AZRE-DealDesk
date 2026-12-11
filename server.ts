@@ -55,6 +55,7 @@ async function mountApiRoutes(app: express.Router) {
     { zillow, sendEmail, geminiComps, geminiChat },
     { default: operateHandler },
     { default: dashboardWidgetsHandler },
+    { default: tasksHandler },
     { GoogleGenAI, Type },
     { createClient },
     { makeHandler: makeDealDeskPluginHandler },
@@ -66,6 +67,7 @@ async function mountApiRoutes(app: express.Router) {
     import('./api/mcp'),
     import('./api/ai/operate'),
     import('./api/dashboard-widgets'),
+    import('./api/tasks'),
     import('@google/genai'),
     import('@supabase/supabase-js'),
     import('./integrations/dealdesk/backend/handler.mjs'),
@@ -739,6 +741,7 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
     return handleLoadCustomDashboards(req, res);
   });
   app.all(['/api/dashboard-widgets', '/api/dashboard/widgets'], (req, res) => dashboardWidgetsHandler(req, res));
+  app.all('/api/tasks', (req, res) => tasksHandler(req, res));
 }
 
 async function mountFrontendRoutes(frontendRouter: express.Router) {

@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  TASK_STATUSES,
+  TASK_PRIORITIES,
+  ACKNOWLEDGEMENT_STAGES,
+  EXECUTION_STAGES,
+  REVIEW_STAGES,
+  RESOLUTION_STAGES,
+  projectPluginTaskRow,
+} from '../../../shared/taskLifecycle.mjs';
 
 export const stages = [
   'No Offer Made Yet','Seller Counter-Offered','Monitoring Pending Status Before Offer',
@@ -50,12 +59,14 @@ const conversationTrackerEntrySchema = z.object({
   ownerPhoneNumber: freeText.nullable().optional(),
   buyerName: freeText.nullable().optional(),
   buyerPhoneNumber: freeText.nullable().optional(),
+  agentName: freeText.nullable().optional(),
+  agentPhoneNumber: freeText.nullable().optional(),
   phoneNumber: freeText.nullable().optional(),
 }).strict();
 const conversationTrackerSchema = z.union([
   z.array(z.union([conversationTrackerEntrySchema, freeText])).max(500),
   jsonRecord,
-]).nullable().describe('Conversation Tracker log entries ("I had a conversation live with the owner" / buyer with EST 12-hour date/time) stored as JSONB; null clears.');
+]).nullable().describe('Conversation Tracker log entries ("I had a conversation live with the owner" / buyer / agent with EST 12-hour date/time) stored as JSONB; null clears.');
 const optional = shape => Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, v.optional()]));
 
 const boundedBuyBox = z.object(optional({
@@ -423,6 +434,12 @@ export const fields = {
     doNotCall: z.boolean(),
     nextFollowUpDate: date.nullable(),
     lastContactDate: date.nullable(),
+    'Text Message Tracker': conversationTrackerSchema.describe('Text Message Tracker log entries ("I sent a text message to the agent" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    textMessageTracker: conversationTrackerSchema,
+    'Phone Call Tracker': conversationTrackerSchema.describe('Phone Call Tracker log entries ("I called the agent" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    phoneCallTracker: conversationTrackerSchema,
+    'Conversation Tracker': conversationTrackerSchema.describe('Conversation Tracker log entries ("I had a conversation live with the agent" with EST 12-hour date/time) stored as JSONB; null clears.'),
+    conversationTracker: conversationTrackerSchema,
   },
   Wholesalers: {
     name: text,
@@ -451,13 +468,19 @@ export const fields = {
   },
   PluginTasks: {
     title: text,
-    description: z.string().max(5000),
+    description: z.string().max(5000).nullable(),
     entityType: z.enum(['Deals', 'JVDeals', 'Buyers', 'Agents', 'Wholesalers']),
     entityId: id,
     dueDate: z.union([date, z.iso.datetime({ offset: true })]),
-    assignee: text,
-    status: z.enum(['Open', 'Completed']),
-    priority: z.enum(['Low', 'Normal', 'High', 'Urgent']),
+    assignee: text.nullable(),
+    status: z.enum(TASK_STATUSES),
+    priority: z.enum(TASK_PRIORITIES),
+    acknowledgementStage: z.enum(ACKNOWLEDGEMENT_STAGES),
+    executionStage: z.enum(EXECUTION_STAGES).nullable(),
+    reviewStage: z.enum(REVIEW_STAGES).nullable(),
+    resolutionStage: z.enum(RESOLUTION_STAGES).nullable(),
+    transitionNote: z.string().trim().max(1000).nullable(),
+    'Other Task Data': jsonRecord.nullable(),
   },
   Brokerages: {
     name: text,
@@ -620,7 +643,7 @@ export const searchFields = {
   Wholesalers: ['name', 'companyName', 'email', 'status', 'wholesalerType', 'subscriptionStatus'],
   OffMarketProperties: ['City', 'State', 'Zip', 'County', 'Subdivision', 'APN', 'Status', 'Property Type', 'Land Use', 'Owner Type', 'Interested', "I'm Not Interested", 'Owner Interested', 'Owner Not Interested', 'Trash', 'Text Message 1 Sent', 'Text Message 2 Sent', 'Text Message 3 Sent', 'TMS 1 Date and Time', 'TMS 2 Date and Time', 'TMS 3 Date and Time', 'Called Owner Try 1', 'Called Owner Try 2', 'Called Owner Try 3', 'Called Try 1 Date and Time', 'Called Try 2 Date and Time', 'Called Try 3 Date and Time', 'DNC Status', 'DNC Date and Time', 'Renovation ARV Toggle', 'New Construction ARV Toggle'],
   OffMarketOfferTextMessageGenerator: [],
-  PluginTasks: ['entityType', 'entityId', 'status', 'assignee', 'priority'],
+  PluginTasks: ['entityType', 'entityId', 'status', 'assignee', 'priority', 'acknowledgementStage', 'executionStage', 'reviewStage', 'resolutionStage'],
   Brokerages: ['name', 'email', 'phone'],
   Contacts: ['name', 'type', 'company', 'email'],
   EmailLists: ['name', 'source', 'type'],
@@ -668,7 +691,25 @@ export const publicFields = {
   Wholesalers: ['id', 'createdAt', ...Object.keys(fields.Wholesalers), 'notes', 'pluginArchivedAt'],
   OffMarketProperties: ['id', 'created_at', ...Object.keys(fields.OffMarketProperties), 'pluginArchivedAt'],
   OffMarketOfferTextMessageGenerator: ['id', ...Object.keys(fields.OffMarketOfferTextMessageGenerator), 'pluginArchivedAt'],
-  PluginTasks: ['id', ...Object.keys(fields.PluginTasks), 'createdAt', 'pluginArchivedAt'],
+  PluginTasks: [
+    'id',
+    'title',
+    'description',
+    'entityType',
+    'entityId',
+    'dueDate',
+    'assignee',
+    'priority',
+    'status',
+    'createdAt',
+    'acknowledgementStage',
+    'executionStage',
+    'reviewStage',
+    'resolutionStage',
+    'executionTracker',
+    'otherTaskData',
+    'pluginArchivedAt',
+  ],
   Brokerages: ['id', 'createdAt', ...Object.keys(fields.Brokerages), 'pluginArchivedAt'],
   Contacts: ['id', 'created_at', ...Object.keys(fields.Contacts), 'pluginArchivedAt'],
   EmailLists: ['id', 'createdAt', ...Object.keys(fields.EmailLists), 'pluginArchivedAt'],
@@ -712,6 +753,8 @@ export function project(table, record) {
     const parsedTracker = normalizeBuyerProjectTracker(rawTracker);
     out['Project Tracker'] = parsedTracker;
     out.projectTracker = parsedTracker;
+  }
+  if (table === 'Buyers' || table === 'Agents') {
     for (const [dbKey, camelKey] of [
       ['Text Message Tracker', 'textMessageTracker'],
       ['Phone Call Tracker', 'phoneCallTracker'],
@@ -722,6 +765,11 @@ export function project(table, record) {
       out[dbKey] = parsedVal;
       out[camelKey] = parsedVal;
     }
+  }
+  if (table === 'PluginTasks') {
+    const projected = projectPluginTaskRow(record);
+    delete projected._revision;
+    return projected;
   }
   return out;
 }

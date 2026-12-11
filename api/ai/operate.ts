@@ -39,6 +39,20 @@ function sanitizeRow(table: string, row: any) {
       conversationTracker: convTracker,
     };
   }
+  if (table === "Agents") {
+    const smsTracker = normalizeBuyerCommunicationTracker(row["Text Message Tracker"] ?? row.textMessageTracker);
+    const callTracker = normalizeBuyerCommunicationTracker(row["Phone Call Tracker"] ?? row.phoneCallTracker);
+    const convTracker = normalizeBuyerCommunicationTracker(row["Conversation Tracker"] ?? row.conversationTracker);
+    return {
+      ...row,
+      "Text Message Tracker": smsTracker,
+      textMessageTracker: smsTracker,
+      "Phone Call Tracker": callTracker,
+      phoneCallTracker: callTracker,
+      "Conversation Tracker": convTracker,
+      conversationTracker: convTracker,
+    };
+  }
   if (table !== "Integrations") return row;
   const copy = { ...row };
   for (const key of SECRET_COLUMNS) delete copy[key];
@@ -54,6 +68,24 @@ function normalizeBuyerWritePayload(payload: any, seed = "") {
     next["Project Tracker"] = normalizeBuyerProjectTracker(rawTracker, seed);
     delete next.projectTracker;
   }
+  for (const [dbKey, camelKey] of [
+    ["Text Message Tracker", "textMessageTracker"],
+    ["Phone Call Tracker", "phoneCallTracker"],
+    ["Conversation Tracker", "conversationTracker"],
+  ] as const) {
+    if (next[dbKey] !== undefined || next[camelKey] !== undefined) {
+      const rawVal = next[dbKey] !== undefined ? next[dbKey] : next[camelKey];
+      next[dbKey] = rawVal === null ? [] : normalizeBuyerCommunicationTracker(rawVal);
+      delete next[camelKey];
+    }
+  }
+  return next;
+}
+
+function normalizeAgentWritePayload(payload: any) {
+  if (Array.isArray(payload)) return payload.map((item) => normalizeAgentWritePayload(item));
+  if (!payload || typeof payload !== "object") return payload;
+  const next = { ...payload };
   for (const [dbKey, camelKey] of [
     ["Text Message Tracker", "textMessageTracker"],
     ["Phone Call Tracker", "phoneCallTracker"],
@@ -406,9 +438,9 @@ export default async function handler(req: any, res: any) {
       };
       const newRow: Record<string, any> =
         targetTable === "Buyers"
-          ? { ...common, companyName: row.companyName || row.brokerage || "", status: "New Lead", propertiesBought: 0, buyBox: { locations: "", minPrice: 0, maxPrice: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: "" }, "Project Tracker": [] }
+          ? { ...common, companyName: row.companyName || row.brokerage || "", status: "New Lead", propertiesBought: 0, buyBox: { locations: "", minPrice: 0, maxPrice: 0, propertyTypes: [], minBedrooms: 0, minBathrooms: 0, notes: "" }, "Project Tracker": [], "Text Message Tracker": [], "Phone Call Tracker": [], "Conversation Tracker": [] }
           : targetTable === "Agents"
-            ? { ...common, agentFirstName: parts[0] || "", agentLastName: parts.slice(1).join(" "), brokerage: row.companyName || row.brokerage || "" }
+            ? { ...common, agentFirstName: parts[0] || "", agentLastName: parts.slice(1).join(" "), brokerage: row.companyName || row.brokerage || "", "Text Message Tracker": [], "Phone Call Tracker": [], "Conversation Tracker": [] }
             : { ...common, companyName: row.companyName || row.brokerage || "", status: "New", properties: [], closedDealIds: [] };
       const { data: inserted, error: insErr } = await supabase.from(targetTable).insert(newRow).select();
       if (insErr) return res.status(400).json({ error: insErr.message });
@@ -550,6 +582,16 @@ export default async function handler(req: any, res: any) {
               ...insertPayload,
             };
           }
+        } else if (table === "Agents") {
+          insertPayload = normalizeAgentWritePayload(insertPayload);
+          if (!Array.isArray(insertPayload) && typeof insertPayload === "object") {
+            insertPayload = {
+              "Text Message Tracker": [],
+              "Phone Call Tracker": [],
+              "Conversation Tracker": [],
+              ...insertPayload,
+            };
+          }
         }
         let createResponse = await supabase.from(table).insert(insertPayload).select();
         if (
@@ -569,7 +611,12 @@ export default async function handler(req: any, res: any) {
       }
       case "update": {
         if (!payload) return res.status(400).json({ error: "Missing payload for update" });
-        const updatePayload = table === "Buyers" ? normalizeBuyerWritePayload(payload, id ? String(id) : "") : payload;
+        const updatePayload =
+          table === "Buyers"
+            ? normalizeBuyerWritePayload(payload, id ? String(id) : "")
+            : table === "Agents"
+              ? normalizeAgentWritePayload(payload)
+              : payload;
         let updateQuery = supabase.from(table).update(updatePayload);
         if (id !== undefined) {
           updateQuery = updateQuery.eq("id", id);

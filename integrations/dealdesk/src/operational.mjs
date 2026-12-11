@@ -20,6 +20,20 @@ import {
 } from './domain.mjs';
 import { dedupeCustomDashboards } from '../../../shared/dashboardWidgetCatalog.mjs';
 import {
+  OTHER_TASK_DATA_COL,
+  TASK_STATUSES,
+  TASK_PRIORITIES,
+  ACKNOWLEDGEMENT_STAGES,
+  EXECUTION_STAGES,
+  REVIEW_STAGES,
+  RESOLUTION_STAGES,
+  EXECUTION_GROUPS,
+  projectPluginTaskRow,
+  matchesPluginTaskFilters,
+  buildCreateTaskPayload,
+  buildUpdateTaskPatch,
+} from '../../../shared/taskLifecycle.mjs';
+import {
   buildLinkedBuyerProjectEntry,
   getBuyerProjectTrackerList,
 } from '../../../shared/compProjectMatching.mjs';
@@ -89,13 +103,32 @@ export const wholesalerFields = {
   ...fields.Wholesalers,
 };
 
+const executionEventSchema = z.object({
+  id: z.string().trim().min(1).max(128).optional(),
+  at: z.iso.datetime({ offset: true }).optional(),
+  group: z.enum(EXECUTION_GROUPS),
+  decision: z.string().trim().min(1).max(120),
+  acknowledgementStage: z.enum(ACKNOWLEDGEMENT_STAGES).optional(),
+  executionStage: z.enum(EXECUTION_STAGES).nullable().optional(),
+  reviewStage: z.enum(REVIEW_STAGES).nullable().optional(),
+  resolutionStage: z.enum(RESOLUTION_STAGES).nullable().optional(),
+  taskStatus: z.enum(TASK_STATUSES).optional(),
+  note: z.string().trim().max(1000).nullable().optional(),
+});
+
 export const taskFields = {
   title: text,
-  description: z.string().max(5000),
+  description: z.string().max(5000).nullable(),
   dueDate: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
-  assignee: text,
-  status: z.enum(['Open', 'Completed']),
-  priority: z.enum(['Low', 'Normal', 'High', 'Urgent']),
+  assignee: text.nullable(),
+  status: z.enum(TASK_STATUSES),
+  priority: z.enum(TASK_PRIORITIES),
+  acknowledgementStage: z.enum(ACKNOWLEDGEMENT_STAGES),
+  executionStage: z.enum(EXECUTION_STAGES).nullable(),
+  reviewStage: z.enum(REVIEW_STAGES).nullable(),
+  resolutionStage: z.enum(RESOLUTION_STAGES).nullable(),
+  transitionNote: z.string().trim().max(1000).nullable(),
+  executionEvents: z.array(executionEventSchema).max(50),
 };
 
 const optional = shape => Object.fromEntries(Object.entries(shape).map(([key, schema]) => [key, schema.optional()]));
@@ -427,12 +460,12 @@ export const operationalTools = [
   // Tasks
   {
     name: 'create_task',
-    description: 'Create an operational task in PluginTasks, associated with an existing AZRE deal, JVDeal, buyer, agent, or wholesaler. Retrieve via search_tasks.',
+    description: 'Create an operational task in PluginTasks (defaulting to Awaiting Acknowledgement in Acknowledgement Stage and logging to Task Execution Tracker in Other Task Data), associated with an existing AZRE deal, JVDeal, buyer, agent, or wholesaler. Retrieve via search_tasks.',
     schema: z.object({ fields: z.object({ ...optional(taskFields), title: taskFields.title, entityType: z.enum(['Deals', 'JVDeals', 'Buyers', 'Agents', 'Wholesalers']), entityId: id, dueDate: taskFields.dueDate }).strict(), request_id: z.uuid().optional() }).strict(),
   },
   {
     name: 'update_task',
-    description: 'PATCH a task after search_tasks using its current _revision. Only supplied fields change. Set status to Completed to complete it.',
+    description: 'PATCH a task after search_tasks using its current _revision. Supports title, description, dueDate, assignee, priority, status (Open/Completed/Canceled), acknowledgementStage, executionStage, reviewStage, resolutionStage, transitionNote, and executionEvents, persisting stage state and Task Execution Tracker inside Other Task Data.',
     schema: z.object({ task_id: z.uuid(), expected_revision: revision, fields: z.object(optional(taskFields)).strict().refine(v => Object.keys(v).length > 0) }).strict(),
   },
   {
@@ -497,6 +530,9 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
         : args.table;
 
   const expose = row => {
+    if (table === 'PluginTasks') {
+      return { ...project(table, row), _revision: row.pluginRevision };
+    }
     const { organization_id, pluginRevision, pluginArchiveReason, supabaseKey, twilioAuthToken, mlsApiKey, ...rest } = row;
     return { ...rest, ...project(table, row), _revision: pluginRevision };
   };
@@ -519,11 +555,24 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
     return { record: expose(data[0]) };
   }
 
+  const inMemoryTaskFilterKeys = new Set([
+    'status',
+    'acknowledgementStage',
+    'executionStage',
+    'reviewStage',
+    'resolutionStage',
+  ]);
+  const hasInMemoryTaskFilters =
+    table === 'PluginTasks' &&
+    Object.entries(args.filters || {}).some(([k, v]) => inMemoryTaskFilterKeys.has(k) && v !== undefined);
+
   const applyListFilters = (q, withRange = true) => {
     let cur = q;
     for (const [key, value] of Object.entries(args.filters || {})) {
       if (!searchFields[table]?.includes(key)) fail('INVALID_FILTER', `Unsupported filter "${key}" for ${table}.`);
-      if (value !== undefined) cur = cur.eq(key, value);
+      if (value === undefined) continue;
+      if (table === 'PluginTasks' && inMemoryTaskFilterKeys.has(key)) continue;
+      cur = cur.eq(key, value);
     }
     if (args.query) {
       const column = searchQueryColumn[table] || 'name';
@@ -533,9 +582,15 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
     return withRange ? cur.range(args.offset, args.offset + args.limit) : cur.limit(1000);
   };
 
-  let { data, error } = await applyListFilters(buildBaseQuery(true), table !== 'CustomDashboards');
+  let { data, error } = await applyListFilters(
+    buildBaseQuery(true),
+    table !== 'CustomDashboards' && !hasInMemoryTaskFilters
+  );
   if (error && !args.include_archived && String(error.message || '').includes('pluginArchivedAt')) {
-    const retry = await applyListFilters(buildBaseQuery(false), table !== 'CustomDashboards');
+    const retry = await applyListFilters(
+      buildBaseQuery(false),
+      table !== 'CustomDashboards' && !hasInMemoryTaskFilters
+    );
     data = retry.data;
     error = retry.error;
   }
@@ -547,6 +602,14 @@ export async function executeWorkspaceRead(db, name, input, organizationId) {
     return {
       records: pageRows.map(expose),
       next_offset: deduped.length > args.offset + args.limit ? args.offset + args.limit : null,
+    };
+  }
+  if (hasInMemoryTaskFilters) {
+    const filtered = rawRows.map(expose).filter(r => matchesPluginTaskFilters(r, args.filters || {}));
+    const pageRows = filtered.slice(args.offset, args.offset + args.limit);
+    return {
+      records: pageRows,
+      next_offset: filtered.length > args.offset + args.limit ? args.offset + args.limit : null,
     };
   }
   return {
@@ -795,10 +858,187 @@ async function updateBuyerProjectTrackerFallback(db, { id: targetId, expectedRev
   return resultPayload;
 }
 
+async function handleHostedTaskMutation(db, name, args, identity) {
+  if (!identity?.session_id || !identity?.sub || !identity?.client_id) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+  const { data: grantRows, error: grantError } = await db
+    .from('PluginOAuthGrants')
+    .select('client_id,operational_writes,enabled')
+    .eq('user_id', identity.sub)
+    .eq('client_id', identity.client_id)
+    .eq('organization_id', HOSTED_ORG)
+    .eq('resource', HOSTED_RESOURCE)
+    .eq('enabled', true)
+    .eq('operational_writes', true);
+  if (grantError || !grantRows?.length) {
+    fail('WRITES_DISABLED', 'Operational editing is not approved for this identity.');
+  }
+
+  let actorName = identity?.email || 'DealDesk Hosted User';
+  const actorEmail = identity?.email || null;
+  const { data: userRow } = await db
+    .from('Users')
+    .select('name')
+    .eq('id', identity.sub)
+    .maybeSingle();
+  if (userRow?.name?.trim()) {
+    actorName = userRow.name.trim();
+  }
+
+  if (name === 'create_task') {
+    const reqBody = { tool: 'create_task', fields: args.fields };
+    if (args.request_id) {
+      const { data: replayRow } = await db
+        .from('PluginMutationAudit')
+        .select('request_body,result')
+        .eq('user_id', identity.sub)
+        .eq('client_id', identity.client_id)
+        .eq('request_id', args.request_id)
+        .maybeSingle();
+      if (replayRow) {
+        if (canonicalJson(replayRow.request_body) === canonicalJson(reqBody)) {
+          return { ...(replayRow.result || {}), replayed: true };
+        }
+        fail('REQUEST_ID_REUSED', 'This request_id was used for a different operation.');
+      }
+    }
+
+    const { data: targetRows, error: targetErr } = await db
+      .from(args.fields.entityType)
+      .select('id')
+      .eq('organization_id', HOSTED_ORG)
+      .eq('id', args.fields.entityId)
+      .is('pluginArchivedAt', null)
+      .limit(1);
+    if (targetErr) fail('DATABASE_ERROR', 'Failed to verify linked CRM record.');
+    if (!targetRows?.length) fail('NOT_FOUND', 'The task target was not found in this organization.');
+
+    const insertRow = buildCreateTaskPayload({
+      payload: args.fields,
+      orgId: HOSTED_ORG,
+      actorName,
+      actorEmail,
+      taskId: args.request_id || randomUUID(),
+    });
+
+    let { data: createdRows, error: insErr } = await db
+      .from('PluginTasks')
+      .insert(insertRow)
+      .select('*');
+    if (insErr && String(insErr.message || '').includes(OTHER_TASK_DATA_COL) && String(insErr.message || '').includes('column')) {
+      const fallbackInsert = { ...insertRow };
+      delete fallbackInsert[OTHER_TASK_DATA_COL];
+      const retry = await db.from('PluginTasks').insert(fallbackInsert).select('*');
+      createdRows = retry.data;
+      insErr = retry.error;
+    }
+    if (insErr || !createdRows?.length) {
+      fail('DATABASE_ERROR', 'Failed to create task.');
+    }
+
+    const created = createdRows[0];
+    const exposedRecord = { ...project('PluginTasks', created), _revision: created.pluginRevision };
+    const resultPayload = { record: exposedRecord };
+
+    const { data: auditData, error: auditError } = await db.rpc('dealdesk_log_service_audit', {
+      p_tool: 'create_task',
+      p_entity_type: 'PluginTasks',
+      p_entity_id: String(created.id),
+      p_request_body: reqBody,
+      p_result: resultPayload,
+      p_user: identity.sub,
+      p_client: identity.client_id,
+      p_session: identity.session_id,
+      p_request: args.request_id ?? null,
+    });
+    if (!auditError && auditData?.error) {
+      const e = new DomainError(auditData.error.code, auditData.error.message);
+      if (auditData.error.details) e.details = auditData.error.details;
+      throw e;
+    }
+    return resultPayload;
+  }
+
+  // update_task
+  const { data: existingRows, error: readErr } = await db
+    .from('PluginTasks')
+    .select('*')
+    .eq('organization_id', HOSTED_ORG)
+    .eq('id', args.task_id)
+    .limit(1);
+  if (readErr) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!existingRows?.length) fail('NOT_FOUND', 'Task not found.');
+  const currentRow = existingRows[0];
+  if (currentRow.pluginArchivedAt) fail('ARCHIVED', 'Restore this task before editing.');
+  if (currentRow.pluginRevision !== args.expected_revision) {
+    fail('CONFLICT', 'The task changed. Read it again with search_tasks before retrying.');
+  }
+
+  const { dbPatch } = buildUpdateTaskPatch({
+    currentRow,
+    patchFields: args.fields,
+    actorName,
+    actorEmail,
+    executionEvents: args.fields.executionEvents,
+    transitionNote: args.fields.transitionNote ?? null,
+  });
+
+  let { data: updatedRows, error: updErr } = await db
+    .from('PluginTasks')
+    .update(dbPatch)
+    .eq('organization_id', HOSTED_ORG)
+    .eq('id', currentRow.id)
+    .eq('pluginRevision', args.expected_revision)
+    .select('*');
+  if (updErr && String(updErr.message || '').includes(OTHER_TASK_DATA_COL) && String(updErr.message || '').includes('column')) {
+    const fallbackPatch = { ...dbPatch };
+    delete fallbackPatch[OTHER_TASK_DATA_COL];
+    const retry = await db
+      .from('PluginTasks')
+      .update(fallbackPatch)
+      .eq('organization_id', HOSTED_ORG)
+      .eq('id', currentRow.id)
+      .eq('pluginRevision', args.expected_revision)
+      .select('*');
+    updatedRows = retry.data;
+    updErr = retry.error;
+  }
+  if (updErr) fail('DATABASE_ERROR', 'Mutation failed; no partial changes were committed.');
+  if (!updatedRows?.length) {
+    fail('CONFLICT', 'The task changed. Read it again with search_tasks before retrying.');
+  }
+
+  const updated = updatedRows[0];
+  const exposedRecord = { ...project('PluginTasks', updated), _revision: updated.pluginRevision };
+  const resultPayload = { record: exposedRecord };
+
+  const { data: auditData, error: auditError } = await db.rpc('dealdesk_log_service_audit', {
+    p_tool: 'update_task',
+    p_entity_type: 'PluginTasks',
+    p_entity_id: String(updated.id),
+    p_request_body: { tool: 'update_task', task_id: args.task_id, fields: args.fields },
+    p_result: resultPayload,
+    p_user: identity.sub,
+    p_client: identity.client_id,
+    p_session: identity.session_id,
+    p_request: null,
+  });
+  if (!auditError && auditData?.error) {
+    const e = new DomainError(auditData.error.code, auditData.error.message);
+    if (auditData.error.details) e.details = auditData.error.details;
+    throw e;
+  }
+  return resultPayload;
+}
+
 export async function mutate(db, name, input, identity, source = name) {
   const tool = operationalTools.find(t => t.name === name);
   if (!tool) fail('TOOL_UNAVAILABLE', 'This mutation is unavailable.');
   const args = tool.schema.parse(input);
+  if (name === 'create_task' || name === 'update_task') {
+    return handleHostedTaskMutation(db, name, args, identity);
+  }
 
   let rpcTool = name;
   let rpcSource = source;
@@ -915,7 +1155,7 @@ export async function mutate(db, name, input, identity, source = name) {
     patch['Project Tracker'] = normalizeBuyerProjectTracker(rawTracker, args.request_id || rpcId);
     delete patch.projectTracker;
   }
-  if (name === 'create_buyer' || name === 'update_buyer') {
+  if (name === 'create_buyer' || name === 'update_buyer' || name === 'create_agent' || name === 'update_agent') {
     for (const [dbKey, camelKey] of [
       ['Text Message Tracker', 'textMessageTracker'],
       ['Phone Call Tracker', 'phoneCallTracker'],

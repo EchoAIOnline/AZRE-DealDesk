@@ -1,3 +1,5 @@
+import { projectPluginTaskRow } from './taskLifecycle.mjs';
+
 export const REPORTING_TIMEZONE = 'America/New_York';
 
 export const POTENTIAL_STATUSES = [
@@ -566,33 +568,95 @@ export function extractAgentCommunicationEvents(agents, activityLogs = []) {
 
   for (const agent of byId.values()) {
     const relDates = parseJsonSafe(agent.agentRelationshipDates, {});
-    if (agent.sentTextToAgent !== false) {
-      const textDate = parseTimestampOrEasternDate(relDates?.sentTextToAgent || agent.sentTextToAgentDate);
-      if (textDate) {
-        const logInfo = textUserByAgent.get(String(agent.id));
-        const user =
+    const agentId = String(agent.id);
+    const logInfo = textUserByAgent.get(agentId);
+
+    const smsTrackerRaw = parseJsonSafe(agent['Text Message Tracker'] ?? agent.textMessageTracker, []);
+    const smsTrackerList = Array.isArray(smsTrackerRaw) ? smsTrackerRaw : [];
+    const smsTrackerTimestamps = [];
+    let hasLegacySmsInTracker = false;
+
+    for (const entry of smsTrackerList) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof entry.id === 'string' && entry.id.startsWith('legacy-agent-sent-text')) {
+        hasLegacySmsInTracker = true;
+      }
+      const evDate = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst);
+      if (!evDate) continue;
+      smsTrackerTimestamps.push(evDate.getTime());
+      textEvents.push({
+        agentId,
+        date: evDate,
+        user:
+          (typeof entry.loggedBy === 'string' && entry.loggedBy.trim()) ||
           agent.acquisitionManager ||
-          (logInfo && Math.abs((logInfo.date?.getTime() || 0) - textDate.getTime()) <= 24 * 60 * 60 * 1000
+          (logInfo && Math.abs((logInfo.date?.getTime() || 0) - evDate.getTime()) <= 24 * 60 * 60 * 1000
             ? logInfo.user
             : null) ||
           logInfo?.user ||
-          'Unknown User';
-        textEvents.push({
-          agentId: String(agent.id),
-          date: textDate,
-          user,
-        });
+          'Unknown User',
+      });
+    }
+
+    if (agent.sentTextToAgent !== false) {
+      const textDate = parseTimestampOrEasternDate(relDates?.sentTextToAgent || agent.sentTextToAgentDate);
+      if (textDate) {
+        const isCoveredByTracker =
+          hasLegacySmsInTracker ||
+          smsTrackerTimestamps.some(ts => Math.abs(ts - textDate.getTime()) <= 120000);
+        if (!isCoveredByTracker) {
+          const user =
+            agent.acquisitionManager ||
+            (logInfo && Math.abs((logInfo.date?.getTime() || 0) - textDate.getTime()) <= 24 * 60 * 60 * 1000
+              ? logInfo.user
+              : null) ||
+            logInfo?.user ||
+            'Unknown User';
+          textEvents.push({
+            agentId,
+            date: textDate,
+            user,
+          });
+        }
       }
+    }
+
+    const convTrackerRaw = parseJsonSafe(agent['Conversation Tracker'] ?? agent.conversationTracker, []);
+    const convTrackerList = Array.isArray(convTrackerRaw) ? convTrackerRaw : [];
+    const convTrackerTimestamps = [];
+    let hasLegacyConvInTracker = false;
+
+    for (const entry of convTrackerList) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (typeof entry.id === 'string' && entry.id.startsWith('legacy-agent-spoke')) {
+        hasLegacyConvInTracker = true;
+      }
+      const evDate = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst);
+      if (!evDate) continue;
+      convTrackerTimestamps.push(evDate.getTime());
+      conversationEvents.push({
+        agentId,
+        date: evDate,
+        user:
+          (typeof entry.loggedBy === 'string' && entry.loggedBy.trim()) ||
+          agent.acquisitionManager ||
+          'Unknown User',
+      });
     }
 
     if (agent.spokeWithAgent !== false) {
       const spokeDate = parseTimestampOrEasternDate(relDates?.spokeWithAgent || agent.spokeWithAgentDate);
       if (spokeDate) {
-        conversationEvents.push({
-          agentId: String(agent.id),
-          date: spokeDate,
-          user: agent.acquisitionManager || 'Unknown User',
-        });
+        const isCoveredByTracker =
+          hasLegacyConvInTracker ||
+          convTrackerTimestamps.some(ts => Math.abs(ts - spokeDate.getTime()) <= 120000);
+        if (!isCoveredByTracker) {
+          conversationEvents.push({
+            agentId,
+            date: spokeDate,
+            user: agent.acquisitionManager || 'Unknown User',
+          });
+        }
       }
     }
   }
@@ -1287,8 +1351,10 @@ export function computeAcquisitionDashboardMetrics({
     }
   }
 
-  for (const task of Array.isArray(pluginTasks) ? pluginTasks : []) {
-    if (!task || task.pluginArchivedAt != null || task.status !== 'Open' || !task.dueDate) continue;
+  for (const rawTask of Array.isArray(pluginTasks) ? pluginTasks : []) {
+    if (!rawTask || rawTask.pluginArchivedAt != null || !rawTask.dueDate) continue;
+    const task = projectPluginTaskRow(rawTask);
+    if (task.status !== 'Open') continue;
     const d = parseTimestampOrEasternDate(task.dueDate);
     if (d && d.getTime() >= todayMidnightEt.getTime()) {
       upcomingTasks.push({
@@ -1301,6 +1367,11 @@ export function computeAcquisitionDashboardMetrics({
         entityType: task.entityType,
         entityId: task.entityId,
         priority: task.priority || 'Normal',
+        status: task.status,
+        acknowledgementStage: task.acknowledgementStage,
+        executionStage: task.executionStage ?? null,
+        reviewStage: task.reviewStage ?? null,
+        resolutionStage: task.resolutionStage ?? null,
       });
     }
   }
