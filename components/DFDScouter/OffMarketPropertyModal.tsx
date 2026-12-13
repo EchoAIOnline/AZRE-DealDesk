@@ -508,16 +508,6 @@ const normalizeTextMessageTrackerLogs = (
     'sms'
   );
 
-const normalizePhoneCallTrackerLogs = (
-  raw: unknown,
-  prop?: OffMarketProperty
-): ConversationTrackerEntry[] =>
-  mergeLegacyTriesIntoTrackerLogs(
-    normalizeTrackerLogs(raw, PHONE_CALL_LOG_MESSAGE, 'call-legacy'),
-    prop,
-    'call'
-  );
-
 const normalizeConversationTrackerLogs = (raw: unknown): ConversationTrackerEntry[] =>
   normalizeTrackerLogs(raw, CONVERSATION_LOG_MESSAGE, 'conv-legacy');
 
@@ -648,6 +638,83 @@ const normalizePhoneNumberStatusMap = (
   }
   return result;
 };
+
+const mergePhoneStatusIntoCallTrackerLogs = (
+  baseLogs: ConversationTrackerEntry[],
+  prop?: OffMarketProperty
+): ConversationTrackerEntry[] => {
+  if (!prop) return baseLogs;
+  const statusMap = normalizePhoneNumberStatusMap(prop['Phone Number Status']);
+  const statusEntries = Object.entries(statusMap);
+  if (statusEntries.length === 0) return baseLogs;
+
+  const DEDUPE_MS = 2 * 60 * 1000;
+  const merged = [...baseLogs];
+  const added: ConversationTrackerEntry[] = [];
+
+  for (const [entryKey, entry] of statusEntries) {
+    const legacyId = `legacy-phone-status-${entryKey}`;
+    if (merged.some((l) => l.id === legacyId)) continue;
+
+    const entryDigits = normalizePhoneDigits(entry.phoneNumber);
+    const updatedMs = entry.updatedAt ? new Date(entry.updatedAt).getTime() : NaN;
+
+    const alreadyCovered = merged.some((l) => {
+      const logDigits = normalizePhoneDigits(l.ownerPhoneNumber || l.phoneNumber);
+      const samePhone = Boolean(entryDigits && logDigits && entryDigits === logDigits);
+      const logMs = l.loggedAt ? new Date(l.loggedAt).getTime() : NaN;
+      const closeInTime =
+        Number.isFinite(updatedMs) &&
+        Number.isFinite(logMs) &&
+        Math.abs(logMs - updatedMs) <= DEDUPE_MS;
+      const mentionsStatus =
+        typeof l.message === 'string' && l.message.includes(entry.status);
+      if (closeInTime && (samePhone || mentionsStatus)) return true;
+      if (samePhone && mentionsStatus && !Number.isFinite(updatedMs)) return true;
+      return false;
+    });
+    if (alreadyCovered) continue;
+
+    const loggedAt = Number.isFinite(updatedMs) ? new Date(updatedMs).toISOString() : '';
+    const loggedAtEst = Number.isFinite(updatedMs)
+      ? formatConversationEstTimestamp(loggedAt)
+      : '';
+
+    added.push({
+      id: legacyId,
+      message: `${PHONE_CALL_LOG_MESSAGE} — ${entry.status}`,
+      loggedAt,
+      loggedAtEst,
+      ...(entry.ownerName ? { ownerName: entry.ownerName } : {}),
+      ...(entry.phoneNumber ? { ownerPhoneNumber: entry.phoneNumber } : {}),
+    });
+  }
+
+  if (added.length === 0) return merged;
+
+  const combined = [...merged, ...added];
+  combined.sort((a, b) => {
+    const ta = a.loggedAt ? new Date(a.loggedAt).getTime() : NaN;
+    const tb = b.loggedAt ? new Date(b.loggedAt).getTime() : NaN;
+    const va = Number.isFinite(ta) ? ta : -Infinity;
+    const vb = Number.isFinite(tb) ? tb : -Infinity;
+    return vb - va;
+  });
+  return combined;
+};
+
+const normalizePhoneCallTrackerLogs = (
+  raw: unknown,
+  prop?: OffMarketProperty
+): ConversationTrackerEntry[] =>
+  mergePhoneStatusIntoCallTrackerLogs(
+    mergeLegacyTriesIntoTrackerLogs(
+      normalizeTrackerLogs(raw, PHONE_CALL_LOG_MESSAGE, 'call-legacy'),
+      prop,
+      'call'
+    ),
+    prop
+  );
 
 export const DATE_OFF_MARKET_COLUMNS = new Set<keyof OffMarketProperty>([
   'Last Sale Date',
@@ -1754,6 +1821,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       delete nextMap[phoneFieldKey];
     }
 
+    const nowIso = new Date().toISOString();
     const liveOwnerName = buildOwnerDisplayName(ownerNum, formState);
     nextMap[entryKey] = {
       ownerNumber: ownerNum,
@@ -1761,7 +1829,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       phoneField: phoneFieldKey,
       phoneNumber: livePhoneNumber,
       status: chosenStatus,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     const userName = (currentUser?.name || currentUser?.email || 'User').trim();
@@ -1769,9 +1837,22 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     const stampedNote = formatStampedOffMarketNote(noteBody, userName);
     const nextNotes = [stampedNote, ...noteEntries];
 
+    const loggedBy = (currentUser?.name || currentUser?.email || '').trim() || null;
+    const callStatusEntry: ConversationTrackerEntry = {
+      id: `call-status-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      message: `${PHONE_CALL_LOG_MESSAGE} — ${chosenStatus}`,
+      loggedAt: nowIso,
+      loggedAtEst: formatConversationEstTimestamp(nowIso),
+      loggedBy,
+      ownerName: liveOwnerName,
+      ownerPhoneNumber: livePhoneNumber,
+    };
+    const nextCallLogs = [callStatusEntry, ...phoneCallLogs];
+
     if (isNewProperty) {
       setPhoneNumberStatusMap(nextMap);
       setNoteEntries(nextNotes);
+      setPhoneCallLogs(nextCallLogs);
       setFormState((prev) => ({ ...prev, [phoneFieldKey]: '' }));
       if (saveSuccess) setSaveSuccess(false);
       return;
@@ -1783,6 +1864,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     try {
       const updatePayload: Record<string, any> = {
         'Phone Number Status': payloadToSave,
+        'Phone Call Tracker': nextCallLogs,
         [phoneFieldKey]: null,
         Notes: nextNotes,
       };
@@ -1800,11 +1882,15 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       const saved = (data as OffMarketProperty) || {
         ...property,
         'Phone Number Status': payloadToSave,
+        'Phone Call Tracker': nextCallLogs,
         [phoneFieldKey]: null,
         Notes: nextNotes,
       };
       setPhoneNumberStatusMap(
         normalizePhoneNumberStatusMap(saved['Phone Number Status'] ?? payloadToSave)
+      );
+      setPhoneCallLogs(
+        normalizePhoneCallTrackerLogs(saved['Phone Call Tracker'] ?? nextCallLogs, saved)
       );
       setNoteEntries(parseOffMarketNotesList(saved['Notes'] ?? nextNotes));
       setFormState((prev) => ({ ...prev, [phoneFieldKey]: '' }));

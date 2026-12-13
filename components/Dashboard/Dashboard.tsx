@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Deal, Agent, Buyer, User as UserType, ActivityLog, OffMarketProperty, DashboardWidgetItem, DashboardWidgetType, CustomDashboard } from '../../types';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Plus, PlusCircle, TrendingUp, TrendingDown, Briefcase, FileText, DollarSign, CheckCircle, MoreHorizontal, Pencil, Save, CopyPlus, RotateCcw, X, LayoutGrid, Users, ShieldCheck, Building2, Hammer, Repeat, ArrowUpRight } from 'lucide-react';
+import { Plus, PlusCircle, TrendingUp, TrendingDown, Briefcase, FileText, DollarSign, CheckCircle, MoreHorizontal, Pencil, Save, CopyPlus, RotateCcw, X, LayoutGrid, Users, ShieldCheck, Building2, Hammer, Repeat, ArrowUpRight, Star, MessageSquare, PhoneCall, MessagesSquare, PhoneOff, AlertTriangle, UserX, UserCheck, Ban } from 'lucide-react';
 import { formatCurrency, generateId, timeAgo } from '../../services/utils';
 import { POTENTIAL_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CLOSED_STATUSES } from '../../constants';
 import { RecentDealCard } from './RecentDealCard';
@@ -28,7 +28,6 @@ interface DashboardProps {
 }
 
 const CUSTOM_DASHBOARDS_STORAGE_KEY = 'azre_custom_dashboards_v1';
-const ACTIVE_DASHBOARD_STORAGE_KEY = 'azre_active_dashboard_id_v1';
 const UNSYNCED_DASHBOARDS_STORAGE_KEY = 'azre_unsynced_dashboards_v1';
 
 const cloneWidgets = (items: DashboardWidgetItem[]): DashboardWidgetItem[] =>
@@ -152,6 +151,10 @@ const getDashboardDedupeKey = (d: Pick<CustomDashboard, 'name' | 'is_default'>):
 };
 
 let dashboardSyncInFlight: Promise<{ merged: CustomDashboard[]; remappedIds: Map<string, string> } | null> | null = null;
+let inSessionActiveDashboardId: string | null = null;
+let hasUserSelectedDashboardInSession = false;
+
+type DashboardOffMarketProp = OffMarketProperty & Record<string, any>;
 
 export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents, buyers, onEdit, onUpdate, onDelete, onMove, onAddDeal }) => {
     const navigate = useNavigate();
@@ -168,7 +171,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [createLogs, setCreateLogs] = useState<ActivityLog[]>([]);
     const [loiLogs, setLoiLogs] = useState<ActivityLog[]>([]);
     const [ownerTextLogs, setOwnerTextLogs] = useState<ActivityLog[]>([]);
-    const [offMarketProps, setOffMarketProps] = useState<Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time' | 'Text Message Tracker' | 'Phone Call Tracker'>[]>([]);
+    const [ownerInterestLogs, setOwnerInterestLogs] = useState<ActivityLog[]>([]);
+    const [offMarketUpdateLogs, setOffMarketUpdateLogs] = useState<ActivityLog[]>([]);
+    const [offMarketProps, setOffMarketProps] = useState<DashboardOffMarketProp[]>([]);
     const [allUsers, setAllUsers] = useState<UserType[]>([]);
     const [selectedUserForLoi, setSelectedUserForLoi] = useState<string>(currentUser?.name || 'All');
     const [totalLoisTimeframe, setTotalLoisTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
@@ -186,6 +191,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [totalOwnerTextsTimeframe, setTotalOwnerTextsTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
     const [userOwnerTextsTimeframe, setUserOwnerTextsTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
     const [ownerConvosTimeframe, setOwnerConvosTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
+    const [offMarketOutreachTimeframe, setOffMarketOutreachTimeframe] = useState<'today' | 'week' | 'month' | 'year'>('week');
     const [selectedUserForOwnerTexts, setSelectedUserForOwnerTexts] = useState<string>(currentUser?.name || 'All');
 
     const hasSetInitialUser = useRef(false);
@@ -203,15 +209,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             const logs = await activityLogService.getRecentActivity(20);
             setActivities(logs);
 
-            const [createLogsData, dealCreatedLogsData, loiLogsData, ownerTextLogsData] = await Promise.all([
+            const [createLogsData, dealCreatedLogsData, loiLogsData, ownerTextLogsData, ownerInterestLogsData, offMarketUpdateLogsData] = await Promise.all([
                 activityLogService.getLogsByActionType('CREATE'),
                 activityLogService.getLogsByActionType('DEAL_CREATED'),
                 activityLogService.getLogsByActionType('LOI_SENT'),
                 activityLogService.getLogsByActionType('OWNER_TEXT_SENT'),
+                activityLogService.getLogsByActionType('OWNER_INTEREST_STATUS'),
+                activityLogService.getLogsByActionType('UPDATE', 'OFF_MARKET_PROPERTY'),
             ]);
             setCreateLogs([...(createLogsData || []), ...(dealCreatedLogsData || [])]);
             setLoiLogs(loiLogsData);
             setOwnerTextLogs(ownerTextLogsData);
+            setOwnerInterestLogs(ownerInterestLogsData || []);
+            setOffMarketUpdateLogs(offMarketUpdateLogsData || []);
 
             try {
                 const users = await api.load('Users') as UserType[];
@@ -222,7 +232,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
             try {
                 const PAGE_SIZE = 1000;
-                const rows: Pick<OffMarketProperty, 'id' | 'created_at' | 'Text Message 1 Sent' | 'Text Message 2 Sent' | 'Text Message 3 Sent' | 'TMS 1 Date and Time' | 'TMS 2 Date and Time' | 'TMS 3 Date and Time' | 'Called Owner Try 1' | 'Called Owner Try 2' | 'Called Owner Try 3' | 'Called Try 1 Date and Time' | 'Called Try 2 Date and Time' | 'Called Try 3 Date and Time' | 'Text Message Tracker' | 'Phone Call Tracker'>[] = [];
+                const rows: DashboardOffMarketProp[] = [];
                 const seenIds = new Set<number>();
                 let from = 0;
 
@@ -241,24 +251,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                     for (const row of pageRows) {
                         if (!seenIds.has(row.id)) {
                             seenIds.add(row.id);
-                            rows.push({
-                                id: row.id,
-                                created_at: row.created_at ?? null,
-                                'Text Message 1 Sent': row['Text Message 1 Sent'] ?? null,
-                                'Text Message 2 Sent': row['Text Message 2 Sent'] ?? null,
-                                'Text Message 3 Sent': row['Text Message 3 Sent'] ?? null,
-                                'TMS 1 Date and Time': row['TMS 1 Date and Time'] ?? null,
-                                'TMS 2 Date and Time': row['TMS 2 Date and Time'] ?? null,
-                                'TMS 3 Date and Time': row['TMS 3 Date and Time'] ?? null,
-                                'Called Owner Try 1': row['Called Owner Try 1'] ?? null,
-                                'Called Owner Try 2': row['Called Owner Try 2'] ?? null,
-                                'Called Owner Try 3': row['Called Owner Try 3'] ?? null,
-                                'Called Try 1 Date and Time': row['Called Try 1 Date and Time'] ?? null,
-                                'Called Try 2 Date and Time': row['Called Try 2 Date and Time'] ?? null,
-                                'Called Try 3 Date and Time': row['Called Try 3 Date and Time'] ?? null,
-                                'Text Message Tracker': row['Text Message Tracker'] ?? null,
-                                'Phone Call Tracker': row['Phone Call Tracker'] ?? null,
-                            });
+                            if (row.pluginArchivedAt == null) {
+                                rows.push({ ...row });
+                            }
                         }
                     }
 
@@ -287,7 +282,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             agents,
             buyers,
             offMarketProps,
-            activityLogs: [...activities, ...createLogs],
+            activityLogs: [...activities, ...createLogs, ...ownerInterestLogs, ...offMarketUpdateLogs],
             loiLogs,
             ownerTextLogs,
             users: allUsers,
@@ -305,6 +300,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                 ownerTexts: totalOwnerTextsTimeframe,
                 userOwnerTexts: userOwnerTextsTimeframe,
                 ownerConvos: ownerConvosTimeframe,
+                offMarketOutreach: offMarketOutreachTimeframe,
             },
             includeChart: true,
             recentDealsLimit: Math.max(deals.length, 50),
@@ -317,6 +313,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         offMarketProps,
         activities,
         createLogs,
+        ownerInterestLogs,
+        offMarketUpdateLogs,
         loiLogs,
         ownerTextLogs,
         allUsers,
@@ -332,6 +330,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         totalOwnerTextsTimeframe,
         userOwnerTextsTimeframe,
         ownerConvosTimeframe,
+        offMarketOutreachTimeframe,
     ]);
 
     const { kpis, chartData, recentDeals, upcomingTasks, timeframeMetrics } = acquisitionMetrics;
@@ -348,6 +347,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         totalOwnerTextsSent,
         ownerTextsSentByUser,
         ownerConversationsCount,
+        offMarketOutreach,
     } = timeframeMetrics;
 
     const [vettedBuyersStrategy, setVettedBuyersStrategy] = useState<'new-build' | 'renovation'>('new-build');
@@ -373,21 +373,25 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     // --- Free-Form Dashboard Layout & Edit Mode State ---
     const [savedDashboards, setSavedDashboards] = useState<CustomDashboard[]>(() => readLocalDashboards());
     const [activeDashboardId, setActiveDashboardId] = useState<string>(() => {
-        try {
-            return localStorage.getItem(ACTIVE_DASHBOARD_STORAGE_KEY) || 'default';
-        } catch {
-            return 'default';
+        const local = readLocalDashboards();
+        if (hasUserSelectedDashboardInSession && inSessionActiveDashboardId) {
+            const match =
+                local.find((d) => d.id === inSessionActiveDashboardId) ||
+                (inSessionActiveDashboardId === 'default' ? local.find((d) => d.is_default) : undefined);
+            if (match) return match.id;
+            if (inSessionActiveDashboardId === 'default') return 'default';
         }
+        const defaultDash = local.find((d) => d.is_default);
+        return defaultDash ? defaultDash.id : 'default';
     });
     const [widgets, setWidgets] = useState<DashboardWidgetItem[]>(() => {
         const local = readLocalDashboards();
-        let storedId = 'default';
-        try {
-            storedId = localStorage.getItem(ACTIVE_DASHBOARD_STORAGE_KEY) || 'default';
-        } catch {
-            storedId = 'default';
-        }
-        const match = local.find((d) => d.id === storedId) || (storedId === 'default' ? local.find((d) => d.is_default) : undefined);
+        const defaultDash = local.find((d) => d.is_default);
+        const match =
+            hasUserSelectedDashboardInSession && inSessionActiveDashboardId
+                ? local.find((d) => d.id === inSessionActiveDashboardId) ||
+                  (inSessionActiveDashboardId === 'default' ? defaultDash : undefined)
+                : defaultDash;
         return match && Array.isArray(match.widgets)
             ? cloneWidgets(upgradeLegacyDefaultWidgets(match.widgets, match.id, match.is_default))
             : getDefaultDashboardWidgets();
@@ -406,10 +410,15 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     const [isRenamingTab, setIsRenamingTab] = useState(false);
     const [isSavingDashboard, setIsSavingDashboard] = useState(false);
     const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'warning'; text: string } | null>(null);
+    const [selectedWidgetIds, setSelectedWidgetIds] = useState<string[]>([]);
+    const [draggingWidgetIds, setDraggingWidgetIds] = useState<string[]>([]);
+    const [primaryDraggingWidgetId, setPrimaryDraggingWidgetId] = useState<string | null>(null);
+    const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 
     const CANONICAL_CANVAS_WIDTH = 1200;
     const MIN_RESPONSIVE_CANVAS_WIDTH = 960;
     const canvasContainerRef = useRef<HTMLDivElement | null>(null);
+    const canvasInnerRef = useRef<HTMLDivElement | null>(null);
     const [containerWidth, setContainerWidth] = useState<number>(CANONICAL_CANVAS_WIDTH);
 
     useEffect(() => {
@@ -452,6 +461,38 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     useEffect(() => {
         savedDashboardsRef.current = savedDashboards;
     }, [savedDashboards]);
+
+    const widgetsRef = useRef(widgets);
+    useEffect(() => {
+        widgetsRef.current = widgets;
+    }, [widgets]);
+
+    const selectedWidgetIdsRef = useRef(selectedWidgetIds);
+    useEffect(() => {
+        selectedWidgetIdsRef.current = selectedWidgetIds;
+    }, [selectedWidgetIds]);
+
+    const activeInteractionCleanupRef = useRef<(() => void) | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (activeInteractionCleanupRef.current) {
+                activeInteractionCleanupRef.current();
+                activeInteractionCleanupRef.current = null;
+            }
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!isEditMode) return;
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && selectedWidgetIdsRef.current.length > 0) {
+                setSelectedWidgetIds([]);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isEditMode]);
 
     // Load shared custom dashboards from Supabase for all users and merge with any unsynced local drafts
     useEffect(() => {
@@ -653,10 +694,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                 setSavedDashboards(merged);
 
                 if (!isEditModeRef.current) {
-                    const active =
-                        merged.find((d) => d.id === resolvedActiveId) ||
-                        (resolvedActiveId === 'default' ? merged.find((d) => d.is_default) : undefined) ||
-                        merged[0];
+                    const defaultDash = merged.find((d) => d.is_default);
+                    const active = hasUserSelectedDashboardInSession
+                        ? merged.find((d) => d.id === resolvedActiveId) || defaultDash || merged[0]
+                        : defaultDash || merged[0];
                     if (active && Array.isArray(active.widgets)) {
                         setWidgets(cloneWidgets(upgradeLegacyDefaultWidgets(active.widgets, active.id, active.is_default)));
                         setActiveDashboardId(active.id);
@@ -676,11 +717,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     }, [currentUser?.id, currentUser?.organization_id]);
 
     useEffect(() => {
-        try {
-            localStorage.setItem(ACTIVE_DASHBOARD_STORAGE_KEY, activeDashboardId);
-        } catch {
-            // Ignore storage errors
-        }
+        inSessionActiveDashboardId = activeDashboardId;
     }, [activeDashboardId]);
 
     const showFeedback = (type: 'success' | 'warning', text: string) => {
@@ -702,7 +739,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         return 'Acquisitions Dashboard';
     };
 
+    const clearWidgetSelectionState = () => {
+        if (activeInteractionCleanupRef.current) {
+            activeInteractionCleanupRef.current();
+            activeInteractionCleanupRef.current = null;
+        }
+        setSelectedWidgetIds([]);
+        setDraggingWidgetIds([]);
+        setPrimaryDraggingWidgetId(null);
+        setMarqueeBox(null);
+    };
+
     const handleSelectDashboard = (dashboardId: string) => {
+        hasUserSelectedDashboardInSession = true;
+        inSessionActiveDashboardId = dashboardId;
+        clearWidgetSelectionState();
         setPreEditSnapshot(null);
         setPreEditDashboardName(null);
         setEditingDashboardName('');
@@ -727,6 +778,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
     const handleEnterEditMode = () => {
         const currentName = getDashboardTabName(activeDashboardId);
+        clearWidgetSelectionState();
         setPreEditSnapshot(cloneWidgets(widgets));
         setPreEditDashboardName(currentName);
         setEditingDashboardName(currentName);
@@ -735,6 +787,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     };
 
     const handleCancelEditMode = () => {
+        clearWidgetSelectionState();
         if (preEditSnapshot) {
             setWidgets(cloneWidgets(preEditSnapshot));
         }
@@ -747,6 +800,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     };
 
     const handleResetToDefaultLayout = () => {
+        clearWidgetSelectionState();
         setWidgets(getDefaultDashboardWidgets());
     };
 
@@ -763,7 +817,222 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         });
     };
 
+    const handleBringGroupToFront = (ids: string[]) => {
+        if (ids.length <= 1) {
+            if (ids[0]) handleBringToFront(ids[0]);
+            return;
+        }
+        const idSet = new Set(ids);
+        setWidgets((prev) => {
+            const selected = prev.filter((w) => idSet.has(w.id));
+            const unselected = prev.filter((w) => !idSet.has(w.id));
+            if (selected.length === 0 || unselected.length === 0) return prev;
+
+            const maxUnselectedZ = unselected.reduce((max, w) => Math.max(max, w.zIndex || 1), 0);
+            const minSelectedZ = selected.reduce((min, w) => Math.min(min, w.zIndex || 1), Infinity);
+            if (minSelectedZ > maxUnselectedZ) return prev;
+
+            const sortedSelected = [...selected].sort((a, b) => (a.zIndex || 1) - (b.zIndex || 1));
+            const nextZById = new Map<string, number>();
+            sortedSelected.forEach((w, idx) => {
+                nextZById.set(w.id, maxUnselectedZ + idx + 1);
+            });
+            return prev.map((w) => (nextZById.has(w.id) ? { ...w, zIndex: nextZById.get(w.id)! } : w));
+        });
+    };
+
+    const handleStartWidgetDrag = (draggedId: string, e: React.PointerEvent<HTMLDivElement>) => {
+        if (!isEditModeRef.current || e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        if (activeInteractionCleanupRef.current) {
+            activeInteractionCleanupRef.current();
+            activeInteractionCleanupRef.current = null;
+        }
+
+        const isModifierHeld = e.shiftKey || e.metaKey || e.ctrlKey;
+        const currentSelected = selectedWidgetIdsRef.current;
+        const currentWidgets = widgetsRef.current;
+
+        let activeSelectedIds: string[];
+        if (isModifierHeld) {
+            activeSelectedIds = currentSelected.includes(draggedId)
+                ? currentSelected
+                : [...currentSelected, draggedId];
+        } else if (currentSelected.includes(draggedId) && currentSelected.length > 1) {
+            activeSelectedIds = currentSelected;
+        } else {
+            activeSelectedIds = [draggedId];
+            setSelectedWidgetIds([draggedId]);
+        }
+
+        const movingSet = new Set(activeSelectedIds);
+        const initialPositions = new Map<string, { x: number; y: number }>();
+        let minStartX = Infinity;
+        let minStartY = Infinity;
+
+        for (const w of currentWidgets) {
+            if (!movingSet.has(w.id)) continue;
+            initialPositions.set(w.id, { x: w.x, y: w.y });
+            if (w.x < minStartX) minStartX = w.x;
+            if (w.y < minStartY) minStartY = w.y;
+        }
+
+        if (initialPositions.size === 0) return;
+        if (!Number.isFinite(minStartX)) minStartX = 0;
+        if (!Number.isFinite(minStartY)) minStartY = 0;
+
+        handleBringGroupToFront(Array.from(initialPositions.keys()));
+        setDraggingWidgetIds(Array.from(initialPositions.keys()));
+        setPrimaryDraggingWidgetId(draggedId);
+
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        let hasMoved = false;
+
+        const handleMove = (moveEvent: PointerEvent) => {
+            const clientDx = moveEvent.clientX - startClientX;
+            const clientDy = moveEvent.clientY - startClientY;
+            if (!hasMoved && Math.hypot(clientDx, clientDy) >= 3) {
+                hasMoved = true;
+                if (isModifierHeld && !currentSelected.includes(draggedId)) {
+                    setSelectedWidgetIds(activeSelectedIds);
+                }
+            }
+
+            const sx = scaleXRef.current || 1;
+            const clampedDx = Math.max(-minStartX, Math.round(clientDx / sx));
+            const clampedDy = Math.max(-minStartY, Math.round(clientDy));
+
+            setWidgets((prev) =>
+                prev.map((w) => {
+                    const init = initialPositions.get(w.id);
+                    if (!init) return w;
+                    return {
+                        ...w,
+                        x: init.x + clampedDx,
+                        y: init.y + clampedDy,
+                    };
+                })
+            );
+        };
+
+        const cleanup = () => {
+            setDraggingWidgetIds([]);
+            setPrimaryDraggingWidgetId(null);
+            window.removeEventListener('pointermove', handleMove);
+            window.removeEventListener('pointerup', handleUp);
+            window.removeEventListener('pointercancel', handleUp);
+            if (activeInteractionCleanupRef.current === cleanup) {
+                activeInteractionCleanupRef.current = null;
+            }
+        };
+
+        const handleUp = () => {
+            cleanup();
+            if (!hasMoved && isModifierHeld) {
+                setSelectedWidgetIds((prev) =>
+                    prev.includes(draggedId) ? prev.filter((id) => id !== draggedId) : [...prev, draggedId]
+                );
+            }
+        };
+
+        activeInteractionCleanupRef.current = cleanup;
+        window.addEventListener('pointermove', handleMove);
+        window.addEventListener('pointerup', handleUp);
+        window.addEventListener('pointercancel', handleUp);
+    };
+
+    const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!isEditModeRef.current || e.button !== 0) return;
+        if ((e.target as HTMLElement | null)?.closest('[data-widget-frame="true"]')) return;
+        const canvasEl = canvasInnerRef.current;
+        if (!canvasEl) return;
+
+        e.preventDefault();
+        if (activeInteractionCleanupRef.current) {
+            activeInteractionCleanupRef.current();
+            activeInteractionCleanupRef.current = null;
+        }
+
+        const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
+        const baseSelected = isAdditive ? [...selectedWidgetIdsRef.current] : [];
+
+        const initialRect = canvasEl.getBoundingClientRect();
+        const startCanvasX = Math.max(0, Math.min(initialRect.width, e.clientX - initialRect.left));
+        const startCanvasY = Math.max(0, Math.min(initialRect.height, e.clientY - initialRect.top));
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        let hasDraggedBox = false;
+
+        const handleMove = (moveEvent: PointerEvent) => {
+            const rect = canvasEl.getBoundingClientRect();
+            const currCanvasX = Math.max(0, Math.min(rect.width, moveEvent.clientX - rect.left));
+            const currCanvasY = Math.max(0, Math.min(rect.height, moveEvent.clientY - rect.top));
+
+            if (!hasDraggedBox && Math.hypot(moveEvent.clientX - startClientX, moveEvent.clientY - startClientY) < 4) {
+                return;
+            }
+            hasDraggedBox = true;
+
+            const boxX = Math.min(startCanvasX, currCanvasX);
+            const boxY = Math.min(startCanvasY, currCanvasY);
+            const boxWidth = Math.abs(currCanvasX - startCanvasX);
+            const boxHeight = Math.abs(currCanvasY - startCanvasY);
+
+            setMarqueeBox({ x: boxX, y: boxY, width: boxWidth, height: boxHeight });
+
+            const sx = scaleXRef.current || 1;
+            const hitIds: string[] = [];
+            for (const w of widgetsRef.current) {
+                const wLeft = w.x * sx;
+                const wTop = w.y;
+                const wRight = wLeft + w.width * sx;
+                const wBottom = wTop + w.height;
+                const intersects = !(
+                    wRight < boxX ||
+                    wLeft > boxX + boxWidth ||
+                    wBottom < boxY ||
+                    wTop > boxY + boxHeight
+                );
+                if (intersects) {
+                    hitIds.push(w.id);
+                }
+            }
+
+            if (isAdditive) {
+                setSelectedWidgetIds(Array.from(new Set([...baseSelected, ...hitIds])));
+            } else {
+                setSelectedWidgetIds(hitIds);
+            }
+        };
+
+        const cleanup = () => {
+            setMarqueeBox(null);
+            window.removeEventListener('pointermove', handleMove);
+            window.removeEventListener('pointerup', handleUp);
+            window.removeEventListener('pointercancel', handleUp);
+            if (activeInteractionCleanupRef.current === cleanup) {
+                activeInteractionCleanupRef.current = null;
+            }
+        };
+
+        const handleUp = () => {
+            cleanup();
+            if (!hasDraggedBox && !isAdditive) {
+                setSelectedWidgetIds([]);
+            }
+        };
+
+        activeInteractionCleanupRef.current = cleanup;
+        window.addEventListener('pointermove', handleMove);
+        window.addEventListener('pointerup', handleUp);
+        window.addEventListener('pointercancel', handleUp);
+    };
+
     const handleRemoveWidget = (id: string) => {
+        setSelectedWidgetIds((prev) => prev.filter((wid) => wid !== id));
         setWidgets((prev) => prev.filter((w) => w.id !== id));
     };
 
@@ -786,8 +1055,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     };
 
     const persistDashboardRecord = async (
-        record: CustomDashboard
-    ): Promise<{ syncedToSupabase: boolean; errorMessage?: string }> => {
+        record: CustomDashboard,
+        options: { activate?: boolean } = {}
+    ): Promise<{ syncedToSupabase: boolean; errorMessage?: string; savedRecord: CustomDashboard }> => {
+        const shouldActivate = options.activate !== false;
         const upsertInList = (list: CustomDashboard[], entry: CustomDashboard, replaceId?: string): CustomDashboard[] => {
             const targetId = replaceId ?? entry.id;
             const exists = list.some((d) => d.id === targetId || d.id === entry.id);
@@ -802,28 +1073,132 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         setSavedDashboards(updatedList);
         writeLocalDashboards(updatedList);
         markDashboardUnsynced(record.id);
-        setActiveDashboardId(record.id);
+        if (shouldActivate) {
+            hasUserSelectedDashboardInSession = true;
+            inSessionActiveDashboardId = record.id;
+            setActiveDashboardId(record.id);
+        }
 
         try {
             const saved = await api.save(record, 'CustomDashboards');
             clearDashboardUnsynced(record.id);
+            let finalRecord = record;
             if (saved && saved.id !== undefined && saved.id !== null) {
                 const resolvedId = String(saved.id);
                 clearDashboardUnsynced(resolvedId);
                 const syncedRecord: CustomDashboard = { ...record, ...saved, id: resolvedId };
+                finalRecord = syncedRecord;
                 const syncedList = upsertInList(savedDashboardsRef.current, syncedRecord, record.id);
                 savedDashboardsRef.current = syncedList;
                 setSavedDashboards(syncedList);
                 writeLocalDashboards(syncedList);
-                setActiveDashboardId(resolvedId);
+                if (shouldActivate) {
+                    hasUserSelectedDashboardInSession = true;
+                    inSessionActiveDashboardId = resolvedId;
+                    setActiveDashboardId(resolvedId);
+                }
                 markWelcomeMigratedId(resolvedId);
             }
-            return { syncedToSupabase: true };
+            return { syncedToSupabase: true, savedRecord: finalRecord };
         } catch (err: any) {
             markDashboardUnsynced(record.id);
             const errorMessage = err?.message || err?.details || String(err || 'Unknown Supabase error');
             console.warn('Supabase CustomDashboards save failed; saved locally:', errorMessage);
-            return { syncedToSupabase: false, errorMessage };
+            return { syncedToSupabase: false, errorMessage, savedRecord: record };
+        }
+    };
+
+    const handleSetDefaultDashboard = async (tab: { id: string; name: string; isDefault: boolean }) => {
+        if (tab.isDefault) {
+            showFeedback('success', `"${tab.name}" is already the default dashboard.`);
+            return;
+        }
+        setIsSavingDashboard(true);
+        if (dashboardSyncInFlight) {
+            try {
+                await dashboardSyncInFlight;
+            } catch {
+                // Continue with local state if initial sync failed
+            }
+        }
+
+        const now = new Date().toISOString();
+        const latestDashboards = savedDashboardsRef.current;
+        const target = latestDashboards.find((d) => d.id === tab.id);
+        if (!target) {
+            setIsSavingDashboard(false);
+            return;
+        }
+
+        let allSynced = true;
+        let lastError: string | undefined;
+
+        const prevDefaults = latestDashboards.filter((d) => d.is_default && d.id !== target.id);
+        if (prevDefaults.length > 0) {
+            for (const prev of prevDefaults) {
+                const prevName =
+                    !prev.name || prev.name === 'Default Dashboard'
+                        ? 'Acquisitions Dashboard'
+                        : prev.name;
+                const clearedPrev: CustomDashboard = {
+                    ...prev,
+                    name: prevName,
+                    is_default: false,
+                    updatedAt: now,
+                };
+                const res = await persistDashboardRecord(clearedPrev, { activate: false });
+                if (!res.syncedToSupabase) {
+                    allSynced = false;
+                    lastError = res.errorMessage;
+                }
+            }
+        } else {
+            // Preserve the virtual default Acquisitions Dashboard as a non-default tab before reassigning default
+            const virtualDefaultRecord: CustomDashboard = {
+                id: generateId(),
+                name: 'Acquisitions Dashboard',
+                user_id: currentUser?.id || null,
+                user_name: currentUser?.name || null,
+                widgets: cloneWidgets(
+                    activeDashboardIdRef.current === 'default' ? widgets : getDefaultDashboardWidgets()
+                ),
+                is_default: false,
+                createdAt: now,
+                updatedAt: now,
+            };
+            const res = await persistDashboardRecord(virtualDefaultRecord, { activate: false });
+            if (!res.syncedToSupabase) {
+                allSynced = false;
+                lastError = res.errorMessage;
+            }
+        }
+
+        const isEditingThisTab = activeDashboardIdRef.current === target.id;
+        const nextDefaultRecord: CustomDashboard = {
+            ...target,
+            name: isEditingThisTab && editingDashboardName.trim() ? editingDashboardName.trim() : target.name,
+            ...(isEditingThisTab ? { widgets: cloneWidgets(widgets) } : {}),
+            is_default: true,
+            updatedAt: now,
+        };
+
+        markWelcomeMigratedId(nextDefaultRecord.id);
+        const targetRes = await persistDashboardRecord(nextDefaultRecord, {
+            activate: isEditingThisTab,
+        });
+        if (!targetRes.syncedToSupabase) {
+            allSynced = false;
+            lastError = targetRes.errorMessage;
+        }
+
+        setIsSavingDashboard(false);
+        if (allSynced) {
+            showFeedback('success', `Set "${nextDefaultRecord.name}" as the default dashboard.`);
+        } else {
+            showFeedback(
+                'warning',
+                `Set "${nextDefaultRecord.name}" as default locally. Supabase sync issue: ${lastError}`
+            );
         }
     };
 
@@ -865,13 +1240,14 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                   user_id: currentUser?.id || null,
                   user_name: currentUser?.name || null,
                   widgets: cloneWidgets(widgets),
-                  is_default: true,
+                  is_default: !latestDashboards.some((d) => d.is_default),
                   createdAt: now,
                   updatedAt: now,
               };
 
         markWelcomeMigratedId(record.id);
         const { syncedToSupabase, errorMessage } = await persistDashboardRecord(record);
+        clearWidgetSelectionState();
         setIsSavingDashboard(false);
         setPreEditSnapshot(null);
         setPreEditDashboardName(null);
@@ -912,6 +1288,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         };
 
         const { syncedToSupabase, errorMessage } = await persistDashboardRecord(newRecord);
+        clearWidgetSelectionState();
         setIsSavingDashboard(false);
         setIsSaveAsModalOpen(false);
         setSaveAsName('');
@@ -953,6 +1330,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             updatedAt: now,
         };
 
+        clearWidgetSelectionState();
         setWidgets([]);
         const { syncedToSupabase, errorMessage } = await persistDashboardRecord(blankRecord);
         setIsSavingDashboard(false);
@@ -1061,6 +1439,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         const effectiveWidth = Math.max(containerWidth, MIN_RESPONSIVE_CANVAS_WIDTH);
         return effectiveWidth / CANONICAL_CANVAS_WIDTH;
     }, [containerWidth]);
+
+    const scaleXRef = useRef(scaleX);
+    useEffect(() => {
+        scaleXRef.current = scaleX;
+    }, [scaleX]);
 
     const canvasBounds = useMemo(() => {
         let maxRightCanonical = CANONICAL_CANVAS_WIDTH;
@@ -1494,6 +1877,125 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                         <div className="text-3xl font-bold text-white">{ownerConversationsCount}</div>
                     </div>
                 );
+
+            case 'off-market-owner-outreach': {
+                const outreachItems: Array<{
+                    label: string;
+                    value: number;
+                    totalHint?: number;
+                    icon: React.ReactNode;
+                    iconClass: string;
+                }> = [
+                    {
+                        label: 'Text Messages Sent',
+                        value: offMarketOutreach.textMessagesSent,
+                        icon: <MessageSquare size={15} />,
+                        iconClass: 'text-sky-600 dark:text-sky-400 bg-sky-500/10',
+                    },
+                    {
+                        label: 'Phone Calls Made',
+                        value: offMarketOutreach.phoneCallsMade,
+                        icon: <PhoneCall size={15} />,
+                        iconClass: 'text-blue-600 dark:text-blue-400 bg-blue-500/10',
+                    },
+                    {
+                        label: 'Live Conversations',
+                        value: offMarketOutreach.liveConversations,
+                        icon: <MessagesSquare size={15} />,
+                        iconClass: 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10',
+                    },
+                    {
+                        label: 'DNC Count',
+                        value: offMarketOutreach.dncCount,
+                        totalHint: offMarketOutreach.totals?.dncCount,
+                        icon: <Ban size={15} />,
+                        iconClass: 'text-red-600 dark:text-red-400 bg-red-500/10',
+                    },
+                    {
+                        label: 'Phone Number Does Not Work',
+                        value: offMarketOutreach.phoneNumberDoesNotWork,
+                        totalHint: offMarketOutreach.totals?.phoneNumberDoesNotWork,
+                        icon: <PhoneOff size={15} />,
+                        iconClass: 'text-orange-600 dark:text-orange-400 bg-orange-500/10',
+                    },
+                    {
+                        label: 'Wrong Phone Numbers',
+                        value: offMarketOutreach.wrongPhoneNumbers,
+                        totalHint: offMarketOutreach.totals?.wrongPhoneNumbers,
+                        icon: <AlertTriangle size={15} />,
+                        iconClass: 'text-amber-600 dark:text-amber-400 bg-amber-500/10',
+                    },
+                    {
+                        label: 'Owner Not Interested',
+                        value: offMarketOutreach.ownerNotInterested,
+                        totalHint: offMarketOutreach.totals?.ownerNotInterested,
+                        icon: <UserX size={15} />,
+                        iconClass: 'text-rose-600 dark:text-rose-400 bg-rose-500/10',
+                    },
+                    {
+                        label: 'Owner Interested',
+                        value: offMarketOutreach.ownerInterested,
+                        totalHint: offMarketOutreach.totals?.ownerInterested,
+                        icon: <UserCheck size={15} />,
+                        iconClass: 'text-teal-600 dark:text-teal-400 bg-teal-500/10',
+                    },
+                ];
+
+                return (
+                    <div className="h-full w-full bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-2xl p-5 shadow-xl flex flex-col justify-between overflow-hidden">
+                        <div className="flex items-center justify-between gap-3 mb-3.5 shrink-0">
+                            <div className="min-w-0">
+                                <h3 className="text-base font-bold text-gray-900 dark:text-white truncate">
+                                    Off-Market Owner Outreach
+                                </h3>
+                                <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                                    Texts, phone attempts, live conversations &amp; owner status activity
+                                </p>
+                            </div>
+                            <select
+                                aria-label="Off-Market Owner Outreach timeframe"
+                                className="bg-gray-100 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 text-xs font-medium rounded-lg px-2.5 py-1.5 text-gray-800 dark:text-gray-100 outline-none cursor-pointer shrink-0"
+                                value={offMarketOutreachTimeframe}
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onChange={(e) => setOffMarketOutreachTimeframe(e.target.value as any)}
+                            >
+                                <option value="today">Today</option>
+                                <option value="week">This Week</option>
+                                <option value="month">This Month</option>
+                                <option value="year">This Year</option>
+                            </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5">
+                            {outreachItems.map((item) => (
+                                <div
+                                    key={item.label}
+                                    className="rounded-xl border border-gray-200/80 dark:border-gray-700/80 bg-gray-50/75 dark:bg-gray-900/45 px-3.5 py-2.5 flex flex-col justify-between min-w-0"
+                                >
+                                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                                        <span className="text-xs font-medium text-gray-600 dark:text-gray-300 leading-tight truncate" title={item.label}>
+                                            {item.label}
+                                        </span>
+                                        <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${item.iconClass}`}>
+                                            {item.icon}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-baseline gap-2">
+                                        <span className="text-2xl font-bold text-gray-900 dark:text-white tabular-nums tracking-tight leading-none">
+                                            {item.value.toLocaleString()}
+                                        </span>
+                                        {typeof item.totalHint === 'number' && item.totalHint > item.value && (
+                                            <span className="text-[11px] text-gray-500 dark:text-gray-400 tabular-nums whitespace-nowrap">
+                                                {item.totalHint.toLocaleString()} total
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                );
+            }
 
             case 'listings-removed':
                 return (
@@ -1966,6 +2468,25 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                             <Pencil size={12} className="opacity-75" />
                                         )}
                                     </button>
+                                    {isEditMode && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleSetDefaultDashboard(tab);
+                                            }}
+                                            disabled={isSavingDashboard}
+                                            title={tab.isDefault ? 'Default dashboard on load' : `Set "${displayName}" as default dashboard`}
+                                            aria-label={tab.isDefault ? `${displayName} is default dashboard` : `Set ${displayName} as default dashboard`}
+                                            className={`p-0.5 rounded transition-colors ${
+                                                tab.isDefault
+                                                    ? 'text-amber-500 hover:bg-amber-500/15'
+                                                    : 'text-gray-400 hover:text-amber-500 hover:bg-amber-500/15'
+                                            }`}
+                                        >
+                                            <Star size={13} className={tab.isDefault ? 'fill-amber-500' : ''} />
+                                        </button>
+                                    )}
                                     {isEditMode && !tab.isDefault && (
                                         <button
                                             type="button"
@@ -2076,8 +2597,22 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
 
             <div className="p-6 space-y-6">
             {isEditMode && (
-                <div className="px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/25 text-xs md:text-sm text-blue-700 dark:text-blue-300">
-                    <strong>Dashboard Edit Mode</strong> — drag any widget freely, resize from any edge or corner, click the dashboard name to rename, or remove widgets (including the Welcome Back greeting) with <strong>×</strong>.
+                <div className="px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/25 text-xs md:text-sm text-blue-700 dark:text-blue-300 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                        <strong>Dashboard Edit Mode</strong> — drag empty canvas to box-select multiple widgets and move them together, drag any widget freely, resize from any edge or corner, click the dashboard name to rename, or remove widgets with <strong>×</strong>.
+                    </span>
+                    {selectedWidgetIds.length > 0 && (
+                        <span className="inline-flex items-center gap-2 shrink-0 font-medium text-blue-600 dark:text-blue-200">
+                            <span>{selectedWidgetIds.length} widget{selectedWidgetIds.length === 1 ? '' : 's'} selected</span>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedWidgetIds([])}
+                                className="underline hover:no-underline opacity-85 hover:opacity-100"
+                            >
+                                Clear
+                            </button>
+                        </span>
+                    )}
                 </div>
             )}
 
@@ -2103,8 +2638,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             {/* True Free-Form Canvas */}
             <div ref={canvasContainerRef} className="w-full overflow-x-auto pb-6 custom-scrollbar">
                 <div
+                    ref={canvasInnerRef}
+                    onPointerDown={handleCanvasPointerDown}
                     className={`relative rounded-2xl transition-colors ${
-                        isEditMode ? 'border border-dashed border-blue-500/40 bg-white/40 dark:bg-gray-950/30' : ''
+                        isEditMode ? 'border border-dashed border-blue-500/40 bg-white/40 dark:bg-gray-950/30 select-none cursor-crosshair' : ''
                     }`}
                     style={{
                         width: `${canvasBounds.width}px`,
@@ -2121,6 +2658,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                 >
                     {widgets.map((widget) => {
                         const meta = getWidgetMeta(widget.widgetType);
+                        const isSelected = selectedWidgetIds.includes(widget.id);
+                        const isDraggingGroup = draggingWidgetIds.includes(widget.id);
                         return (
                             <FreeFormWidgetFrame
                                 key={widget.id}
@@ -2130,6 +2669,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                                 minHeight={meta.minHeight}
                                 scaleX={scaleX}
                                 isEditMode={isEditMode}
+                                isSelected={isSelected}
+                                isDraggingGroup={isDraggingGroup}
+                                isPrimaryDragging={primaryDraggingWidgetId === widget.id}
+                                selectedCount={isSelected ? selectedWidgetIds.length : 0}
+                                onStartDrag={handleStartWidgetDrag}
                                 onChange={handleUpdateWidget}
                                 onBringToFront={handleBringToFront}
                                 onRemove={handleRemoveWidget}
@@ -2138,6 +2682,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                             </FreeFormWidgetFrame>
                         );
                     })}
+
+                    {isEditMode && marqueeBox && (
+                        <div
+                            aria-hidden="true"
+                            className="absolute pointer-events-none z-50 rounded-sm border border-blue-500 bg-blue-500/15 shadow-sm"
+                            style={{
+                                left: `${marqueeBox.x}px`,
+                                top: `${marqueeBox.y}px`,
+                                width: `${marqueeBox.width}px`,
+                                height: `${marqueeBox.height}px`,
+                            }}
+                        />
+                    )}
 
                     {widgets.length === 0 && (
                         <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-500 dark:text-gray-400">

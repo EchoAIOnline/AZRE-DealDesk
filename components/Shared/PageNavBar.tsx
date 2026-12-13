@@ -206,7 +206,7 @@ export const PageNavBar: React.FC<PageNavBarProps> = ({
                     className={`flex items-center whitespace-nowrap pb-2 text-sm font-bold transition-all border-b-2 px-1 ${
                       activeTab === tab.id 
                         ? (tab.activeColorClass || 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400') 
-                        : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 border-transparent hover:border-gray-300 dark:hover:border-gray-600'
+                        : (tab.colorClass || 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 border-transparent hover:border-gray-300 dark:hover:border-gray-600')
                     }`}
                   >
                     {tab.hasDropdown && tab.onToggleDropdown && (

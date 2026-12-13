@@ -18,6 +18,8 @@ export const getDashboardSchema = z.object({
   lois_timeframe: timeframeEnum.optional(),
   agent_texts_timeframe: timeframeEnum.optional(),
   owner_texts_timeframe: timeframeEnum.optional(),
+  owner_conversations_timeframe: timeframeEnum.optional(),
+  off_market_outreach_timeframe: timeframeEnum.optional(),
   recent_deals_limit: z.number().int().min(1).max(50).default(10),
   upcoming_tasks_limit: z.number().int().min(1).max(50).default(20),
   activity_limit: z.number().int().min(1).max(50).default(20),
@@ -67,6 +69,8 @@ export const getDashboardWidgetsSchema = z.object({
   lois_timeframe: timeframeEnum.optional(),
   agent_texts_timeframe: timeframeEnum.optional(),
   owner_texts_timeframe: timeframeEnum.optional(),
+  owner_conversations_timeframe: timeframeEnum.optional(),
+  off_market_outreach_timeframe: timeframeEnum.optional(),
   recent_deals_limit: z.number().int().min(1).max(50).default(10),
   upcoming_tasks_limit: z.number().int().min(1).max(50).default(20),
   activity_limit: z.number().int().min(1).max(50).default(20),
@@ -118,7 +122,7 @@ function parseJson(val, fallback) {
   return val;
 }
 
-async function fetchAllOrgRows(db, table, org, { excludeArchived = true, orderCol = 'id', ascending = true, maxRows = 10000, selectCols = '*', filters = {} } = {}) {
+async function fetchAllOrgRows(db, table, org, { excludeArchived = true, orderCol = 'id', ascending = true, maxRows = Infinity, selectCols = '*', filters = {} } = {}) {
   const pageSize = 1000;
   const rows = [];
   let offset = 0;
@@ -137,7 +141,7 @@ async function fetchAllOrgRows(db, table, org, { excludeArchived = true, orderCo
     offset += batch.length;
   }
 
-  return rows;
+  return Number.isFinite(maxRows) ? rows.slice(0, maxRows) : rows;
 }
 
 export function buildWidgetDataRegistry({ kpis, timeframeMetrics, chartData, recentDeals, upcomingTasks, recentActivity, dispositionMetrics }) {
@@ -162,6 +166,7 @@ export function buildWidgetDataRegistry({ kpis, timeframeMetrics, chartData, rec
     'total-owner-texts': { count: timeframeMetrics.totalOwnerTextsSent, timeframe: timeframeMetrics.timeframe },
     'owner-texts-by-user': { byUser: timeframeMetrics.ownerTextsSentByUser, timeframe: timeframeMetrics.timeframe },
     'owner-conversations': { count: timeframeMetrics.ownerConversationsCount, timeframe: timeframeMetrics.timeframe },
+    'off-market-owner-outreach': timeframeMetrics.offMarketOutreach,
     'listings-removed': { count: timeframeMetrics.listingsRemovedCount, timeframe: timeframeMetrics.timeframe },
     'offers-declined': { count: timeframeMetrics.offersDeclinedCount, timeframe: timeframeMetrics.timeframe },
     'deal-canceled': { count: timeframeMetrics.dealCanceledCount, timeframe: timeframeMetrics.timeframe },
@@ -284,7 +289,7 @@ function resolveActivitySinceDate(rawSince) {
 
 export async function executeGetActivityFeed(db, input, org) {
   const args = getActivityFeedSchema.parse(input || {});
-  let q = db.from('activity_logs').select('*').eq('organization_id', org).is('pluginArchivedAt', null);
+  let q = scopeOrgQuery(db.from('activity_logs').select('*'), 'activity_logs', org).is('pluginArchivedAt', null);
 
   const normalizedAction = args.action_type ? args.action_type.trim().toUpperCase() : null;
   const isDealCreatedAlias = !args.sent_text_to_agent_only && normalizedAction === 'DEAL_CREATED';
@@ -441,6 +446,8 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
     dealCreatedLogs,
     loiLogs,
     ownerTextLogs,
+    ownerInterestLogs,
+    offMarketUpdateLogs,
     pluginTasks,
     usersRows,
   ] = await Promise.all([
@@ -448,12 +455,14 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
     fetchAllOrgRows(db, 'JVDeals', org).catch(() => []),
     fetchAllOrgRows(db, 'Agents', org),
     fetchAllOrgRows(db, 'Buyers', org),
-    fetchAllOrgRows(db, 'OffMarketProperties', org, { maxRows: 10000 }),
+    fetchAllOrgRows(db, 'OffMarketProperties', org),
     fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, maxRows: 1000 }),
-    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, maxRows: 5000, filters: { action_type: 'CREATE', entity_type: 'DEAL' } }),
-    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, maxRows: 5000, filters: { action_type: 'DEAL_CREATED' } }),
-    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, maxRows: 5000, filters: { action_type: 'LOI_SENT' } }),
-    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, maxRows: 5000, filters: { action_type: 'OWNER_TEXT_SENT' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'CREATE', entity_type: 'DEAL' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'DEAL_CREATED' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'LOI_SENT' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'OWNER_TEXT_SENT' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'OWNER_INTEREST_STATUS' } }),
+    fetchAllOrgRows(db, 'activity_logs', org, { orderCol: 'created_at', ascending: false, filters: { action_type: 'UPDATE', entity_type: 'OFF_MARKET_PROPERTY' } }),
     fetchAllOrgRows(db, 'PluginTasks', org),
     fetchAllOrgRows(db, 'Users', org, { selectCols: 'id,name,position,loginStatus' }),
   ]);
@@ -475,7 +484,7 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
     agents,
     buyers,
     offMarketProps,
-    activityLogs: [...activityRows, ...createLogs, ...dealCreatedLogs],
+    activityLogs: [...activityRows, ...createLogs, ...dealCreatedLogs, ...ownerInterestLogs, ...offMarketUpdateLogs],
     loiLogs,
     ownerTextLogs,
     pluginTasks,
@@ -487,6 +496,8 @@ export async function computeDashboardSnapshot(db, input, org, options = {}) {
       lois: args.lois_timeframe,
       agentTexts: args.agent_texts_timeframe,
       ownerTexts: args.owner_texts_timeframe,
+      ownerConvos: args.owner_conversations_timeframe,
+      offMarketOutreach: args.off_market_outreach_timeframe,
     },
     includeChart: args.include_chart,
     recentDealsLimit: args.recent_deals_limit,
@@ -605,6 +616,8 @@ export async function executeGetDashboardWidgets(db, input, org, options = {}) {
     ...(args.lois_timeframe !== undefined ? { lois_timeframe: args.lois_timeframe } : {}),
     ...(args.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: args.agent_texts_timeframe } : {}),
     ...(args.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: args.owner_texts_timeframe } : {}),
+    ...(args.owner_conversations_timeframe !== undefined ? { owner_conversations_timeframe: args.owner_conversations_timeframe } : {}),
+    ...(args.off_market_outreach_timeframe !== undefined ? { off_market_outreach_timeframe: args.off_market_outreach_timeframe } : {}),
     recent_deals_limit: args.recent_deals_limit,
     upcoming_tasks_limit: args.upcoming_tasks_limit,
     activity_limit: args.activity_limit,

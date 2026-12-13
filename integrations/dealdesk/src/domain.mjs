@@ -777,6 +777,7 @@ export function project(table, record) {
 export const legacyNullOrgTables = new Set([
   'OffMarketProperties',
   'OffMarketOfferTextMessageGenerator',
+  'activity_logs',
 ]);
 
 export function scopeOrgQuery(query, table, org, masterOrg = 'org_azre_00001') {

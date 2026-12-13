@@ -3,7 +3,7 @@ import { Layout, X, Mail, Loader2, CheckCircle } from 'lucide-react';
 import { Deal, Agent, FilterConfig, Campaign } from '../../types';
 import { PageNavBar } from '../Shared/PageNavBar';
 import { DealCard } from '../Deals/DealCard';
-import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, CLOSED_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, COUNTER_STATUSES, OFFER_DECISIONS, SUB_MARKETS, DFD_PIPELINE_STATUSES } from '../../constants';
+import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, CLOSED_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, ARCHIVED_STATUSES, ACTIVE_OFFER_DECISIONS, COUNTER_STATUSES, OFFER_DECISIONS, SUB_MARKETS, DFD_PIPELINE_STATUSES } from '../../constants';
 import { useAppStore } from '../../store/useAppStore';
 import { api, sendBulkEmailGAS } from '../../services/api';
 import { generateId, formatCurrency, extractDealZip } from '../../services/utils';
@@ -205,19 +205,26 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
 
     const isOffMarket = (d: Deal) => d.listingType === 'Off-Market' || d.pipelineType === 'off-market';
     const isMls = (d: Deal) => !isOffMarket(d);
+    const isArchivedDeal = (d: Deal) => {
+        if (d.pipelineType === 'dfd' || d._isJV) return false;
+        return ARCHIVED_STATUSES.includes(d.offerDecision) || d.offerDecision === 'Canceled';
+    };
     const isQueueDeal = (d: Deal) => {
         if (d.pipelineType === 'dfd' || d._isJV) return false;
+        if (isArchivedDeal(d)) return false;
         if (d.queueStatus === 'In Pipeline') return false;
         return d.queueStatus === 'In Queue' || d.pipelineType === 'azre-queue';
     };
     const isActiveOffMarketDeal = (d: Deal) => {
         if (d.pipelineType === 'dfd' || d._isJV) return false;
+        if (isArchivedDeal(d)) return false;
         if (d.queueStatus === 'In Queue') return false;
         if (d.queueStatus === 'In Pipeline') return d.listingType === 'Off-Market';
         return (d.pipelineType === 'off-market' || d.listingType === 'Off-Market') && d.pipelineType !== 'azre-queue';
     };
     const isActiveMlsDeal = (d: Deal) => {
         if (d.pipelineType === 'dfd' || d._isJV) return false;
+        if (isArchivedDeal(d)) return false;
         if (d.queueStatus === 'In Queue') return false;
         if (d.queueStatus === 'In Pipeline') return d.listingType !== 'Off-Market';
         return (d.pipelineType === 'mls' || !d.pipelineType) && d.listingType !== 'Off-Market' && d.pipelineType !== 'azre-queue';
@@ -225,9 +232,11 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
 
     React.useEffect(() => {
         if (pipelineType === 'unified') {
-            const validSections = ['All Deals', 'Queue', 'Active MLS Pipeline', 'Active Off-Market Pipeline'];
+            const validSections = ['All Deals', 'Queue', 'Active MLS Pipeline', 'Active Off-Market Pipeline', 'Archived'];
             if (!validSections.includes(pipelineStage)) {
                 setPipelineStage('All Deals');
+                setPipelineSubStage?.(null);
+            } else if ((pipelineStage === 'Active MLS Pipeline' || pipelineStage === 'Active Off-Market Pipeline') && pipelineSubStage && !['Potential', 'Seller Accepted Offer', 'Under Contract'].includes(pipelineSubStage)) {
                 setPipelineSubStage?.(null);
             }
         } else if (pipelineType === 'azre-queue') {
@@ -240,11 +249,12 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                 setPipelineStage('Potential');
             }
         }
-    }, [pipelineType, pipelineStage, setPipelineStage, setPipelineSubStage]);
+    }, [pipelineType, pipelineStage, pipelineSubStage, setPipelineStage, setPipelineSubStage]);
 
     const queueDeals = useMemo(() => (filteredDeals || []).filter(d => d && isQueueDeal(d)), [filteredDeals]);
     const activeMlsDeals = useMemo(() => (filteredDeals || []).filter(d => d && isActiveMlsDeal(d)), [filteredDeals]);
     const activeOffMarketDeals = useMemo(() => (filteredDeals || []).filter(d => d && isActiveOffMarketDeal(d)), [filteredDeals]);
+    const archivedDeals = useMemo(() => (filteredDeals || []).filter(d => d && isArchivedDeal(d)), [filteredDeals]);
 
     const toggleSectionDropdown = (section: 'Queue' | 'Active MLS Pipeline' | 'Active Off-Market Pipeline') => {
         setExpandedSection(prev => (prev === section ? null : section));
@@ -254,9 +264,6 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         { id: 'Potential', label: 'Potential', count: sectionDeals.filter(d => d && POTENTIAL_STATUSES.includes(d.offerDecision)).length, activeColorClass: 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400' },
         { id: 'Seller Accepted Offer', label: 'Seller Accepted Offer', count: sectionDeals.filter(d => d && SELLER_ACCEPTED_OFFER_STATUSES.includes(d.offerDecision)).length, activeColorClass: 'text-emerald-600 dark:text-emerald-400 border-emerald-600 dark:border-emerald-400' },
         { id: 'Under Contract', label: 'Under Contract', count: sectionDeals.filter(d => d && UNDER_CONTRACT_STATUSES.includes(d.offerDecision) && !SELLER_ACCEPTED_OFFER_STATUSES.includes(d.offerDecision)).length, activeColorClass: 'text-green-600 dark:text-green-400 border-green-600 dark:border-green-400' },
-        { id: 'Closed', label: 'Closed', count: sectionDeals.filter(d => d && CLOSED_STATUSES.includes(d.offerDecision)).length, activeColorClass: 'text-purple-600 dark:text-purple-400 border-purple-600 dark:border-purple-400' },
-        { id: 'Declined', label: 'Declined', count: sectionDeals.filter(d => d && DECLINED_STATUSES.includes(d.offerDecision)).length, activeColorClass: 'text-red-600 dark:text-red-400 border-red-600 dark:border-red-400' },
-        { id: 'Canceled', label: 'Canceled', count: sectionDeals.filter(d => d && (CANCELED_STATUSES.includes(d.offerDecision) || d.offerDecision === 'Canceled')).length, activeColorClass: 'text-orange-600 dark:text-orange-400 border-orange-600 dark:border-orange-400' },
     ];
 
     const tabs = pipelineType === 'unified' ? [
@@ -293,6 +300,12 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
             isExpanded: expandedSection === 'Active Off-Market Pipeline',
             onToggleDropdown: () => toggleSectionDropdown('Active Off-Market Pipeline'),
         },
+        {
+            id: 'Archived',
+            label: 'Archived',
+            count: archivedDeals.length,
+            activeColorClass: 'text-red-600 dark:text-red-400 border-red-600 dark:border-red-400',
+        },
     ] : pipelineType === 'dfd' ? [
         { id: 'All Deals', label: 'All Deals', count: (filteredDeals || []).length, activeColorClass: 'text-blue-600 dark:text-blue-400 border-blue-600 dark:border-blue-400' },
         { id: 'Available', label: 'Available', count: (filteredDeals || []).filter(d => d && d.offerDecision === 'Available').length, activeColorClass: 'text-green-600 dark:text-green-400 border-green-600 dark:border-green-400' },
@@ -326,7 +339,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
         setPipelineStage(tabId);
         if (pipelineType === 'unified') {
             setPipelineSubStage?.(null);
-            if (tabId === 'All Deals') {
+            if (tabId === 'All Deals' || tabId === 'Archived') {
                 setExpandedSection(null);
             }
         }
@@ -509,19 +522,23 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                     if (pipelineType === 'unified') {
                         if (filterConfig.type === 'Show Counter Offers Only') {
                             statusesToShow = COUNTER_STATUSES;
+                        } else if (pipelineStage === 'Archived') {
+                            statusesToShow = ARCHIVED_STATUSES;
                         } else if ((pipelineStage === 'Active MLS Pipeline' || pipelineStage === 'Active Off-Market Pipeline') && pipelineSubStage) {
                             switch (pipelineSubStage) {
                                 case 'Potential': statusesToShow = POTENTIAL_STATUSES; break;
                                 case 'Seller Accepted Offer': statusesToShow = SELLER_ACCEPTED_OFFER_STATUSES; break;
                                 case 'Under Contract': statusesToShow = UNDER_CONTRACT_STATUSES.filter(s => !SELLER_ACCEPTED_OFFER_STATUSES.includes(s)); break;
-                                case 'Closed': statusesToShow = CLOSED_STATUSES; break;
-                                case 'Declined': statusesToShow = DECLINED_STATUSES; break;
-                                case 'Canceled': statusesToShow = CANCELED_STATUSES; break;
-                                default: statusesToShow = OFFER_DECISIONS; break;
+                                default: statusesToShow = ACTIVE_OFFER_DECISIONS; break;
                             }
-                        } else {
+                        } else if (pipelineStage === 'All Deals') {
                             const uniqueStatuses = Array.from(new Set((orderedDeals || []).map(d => d?.offerDecision))).filter(Boolean) as string[];
                             statusesToShow = Array.from(new Set([...OFFER_DECISIONS, ...uniqueStatuses]));
+                        } else {
+                            const uniqueStatuses = Array.from(new Set((orderedDeals || []).map(d => d?.offerDecision))).filter(Boolean) as string[];
+                            statusesToShow = Array.from(new Set([...ACTIVE_OFFER_DECISIONS, ...uniqueStatuses])).filter(
+                                s => !ARCHIVED_STATUSES.includes(s) && s !== 'Canceled'
+                            );
                         }
                     } else if (pipelineType === 'dfd') {
                         if (pipelineStage === 'All Deals') statusesToShow = DFD_PIPELINE_STATUSES;

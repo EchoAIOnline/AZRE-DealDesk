@@ -99,9 +99,12 @@ export const activityLogService = {
         const currentOrgId = getCurrentOrgId();
         let query = supabase
             .from('activity_logs')
-            .select('*');
+            .select('*')
+            .is('pluginArchivedAt', null);
             
-        if (currentOrgId) {
+        if (currentOrgId === 'org_azre_00001') {
+            query = query.or(`organization_id.eq.${currentOrgId},organization_id.is.null`);
+        } else if (currentOrgId) {
             query = query.eq('organization_id', currentOrgId);
         }
             
@@ -117,26 +120,45 @@ export const activityLogService = {
         return data as ActivityLog[];
     },
 
-    getLogsByActionType: async (actionType: string): Promise<ActivityLog[]> => {
+    getLogsByActionType: async (actionType: string, entityType?: string): Promise<ActivityLog[]> => {
         const currentOrgId = getCurrentOrgId();
-        let query = supabase
-            .from('activity_logs')
-            .select('*')
-            .eq('action_type', actionType);
-            
-        if (currentOrgId) {
-            query = query.eq('organization_id', currentOrgId);
-        }
-            
-        const { data, error } = await query
-            .order('created_at', { ascending: false });
+        const pageSize = 1000;
+        const rows: ActivityLog[] = [];
+        let from = 0;
 
-        if (error) {
-            console.warn('Error fetching activity logs by action type (suppressed):', error);
-            return [];
+        while (true) {
+            let query = supabase
+                .from('activity_logs')
+                .select('*')
+                .eq('action_type', actionType)
+                .is('pluginArchivedAt', null);
+
+            if (entityType) {
+                query = query.eq('entity_type', entityType);
+            }
+
+            if (currentOrgId === 'org_azre_00001') {
+                query = query.or(`organization_id.eq.${currentOrgId},organization_id.is.null`);
+            } else if (currentOrgId) {
+                query = query.eq('organization_id', currentOrgId);
+            }
+
+            const { data, error } = await query
+                .order('created_at', { ascending: false })
+                .range(from, from + pageSize - 1);
+
+            if (error) {
+                console.warn('Error fetching activity logs by action type (suppressed):', error);
+                return rows;
+            }
+
+            const batch = (data as ActivityLog[]) || [];
+            rows.push(...batch);
+            if (batch.length < pageSize) break;
+            from += batch.length;
         }
 
-        return data as ActivityLog[];
+        return rows;
     },
 
     getAgentTextLogs: async (): Promise<ActivityLog[]> => {
@@ -145,9 +167,12 @@ export const activityLogService = {
             .from('activity_logs')
             .select('*')
             .eq('action_type', 'UPDATE')
-            .eq('entity_type', 'AGENT');
+            .eq('entity_type', 'AGENT')
+            .is('pluginArchivedAt', null);
             
-        if (currentOrgId) {
+        if (currentOrgId === 'org_azre_00001') {
+            query = query.or(`organization_id.eq.${currentOrgId},organization_id.is.null`);
+        } else if (currentOrgId) {
             query = query.eq('organization_id', currentOrgId);
         }
             

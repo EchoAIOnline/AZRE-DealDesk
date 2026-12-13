@@ -103,6 +103,8 @@ const requestSchema = z.object({
   lois_timeframe: z.enum(['today', 'week', 'month', 'year']).optional(),
   agent_texts_timeframe: z.enum(['today', 'week', 'month', 'year']).optional(),
   owner_texts_timeframe: z.enum(['today', 'week', 'month', 'year']).optional(),
+  owner_conversations_timeframe: z.enum(['today', 'week', 'month', 'year']).optional(),
+  off_market_outreach_timeframe: z.enum(['today', 'week', 'month', 'year']).optional(),
   recent_deals_limit: z.number().int().min(1).max(50).optional(),
   upcoming_tasks_limit: z.number().int().min(1).max(50).optional(),
   activity_limit: z.number().int().min(1).max(50).optional(),
@@ -272,6 +274,8 @@ export async function executeOperation(db, input, config) {
           ...(req.lois_timeframe !== undefined ? { lois_timeframe: req.lois_timeframe } : {}),
           ...(req.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: req.agent_texts_timeframe } : {}),
           ...(req.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: req.owner_texts_timeframe } : {}),
+          ...(req.owner_conversations_timeframe !== undefined ? { owner_conversations_timeframe: req.owner_conversations_timeframe } : {}),
+          ...(req.off_market_outreach_timeframe !== undefined ? { off_market_outreach_timeframe: req.off_market_outreach_timeframe } : {}),
           ...(req.recent_deals_limit !== undefined ? { recent_deals_limit: req.recent_deals_limit } : {}),
           ...(req.upcoming_tasks_limit !== undefined ? { upcoming_tasks_limit: req.upcoming_tasks_limit } : {}),
           ...(req.activity_limit !== undefined ? { activity_limit: req.activity_limit } : {}),
@@ -307,6 +311,8 @@ export async function executeOperation(db, input, config) {
           ...(req.lois_timeframe !== undefined ? { lois_timeframe: req.lois_timeframe } : {}),
           ...(req.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: req.agent_texts_timeframe } : {}),
           ...(req.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: req.owner_texts_timeframe } : {}),
+          ...(req.owner_conversations_timeframe !== undefined ? { owner_conversations_timeframe: req.owner_conversations_timeframe } : {}),
+          ...(req.off_market_outreach_timeframe !== undefined ? { off_market_outreach_timeframe: req.off_market_outreach_timeframe } : {}),
           ...(req.recent_deals_limit !== undefined ? { recent_deals_limit: req.recent_deals_limit } : {}),
           ...(req.upcoming_tasks_limit !== undefined ? { upcoming_tasks_limit: req.upcoming_tasks_limit } : {}),
           ...(req.activity_limit !== undefined ? { activity_limit: req.activity_limit } : {}),
@@ -760,6 +766,17 @@ export async function executeOperation(db, input, config) {
       defaults = { status: 'New', subscriptionStatus: 'Subscribed', notes: [], properties: [], closedDealIds: [] };
     } else if (table === 'OffMarketProperties') {
       defaults = { Notes: [], 'Off Market List': [], Interested: false, "I'm Not Interested": false, 'Owner Interested': false, 'Owner Not Interested': false, Trash: false, 'Text Message 1 Sent': false, 'Text Message 2 Sent': false, 'Text Message 3 Sent': false, 'Called Owner Try 1': false, 'Called Owner Try 2': false, 'Called Owner Try 3': false };
+      if (payload['Phone Number Status'] && typeof payload['Phone Number Status'] === 'object' && !Array.isArray(payload['Phone Number Status'])) {
+        const stampedStatus = {};
+        for (const [k, v] of Object.entries(payload['Phone Number Status'])) {
+          if (v && typeof v === 'object') {
+            stampedStatus[k] = { ...v, updatedAt: v.updatedAt || nowIso };
+          } else {
+            stampedStatus[k] = v;
+          }
+        }
+        payload['Phone Number Status'] = stampedStatus;
+      }
     } else if (table === 'CustomDashboards') {
       defaults = { widgets: [], is_default: false, createdAt: nowIso, updatedAt: nowIso };
     }
@@ -776,6 +793,10 @@ export async function executeOperation(db, input, config) {
         : (isBigintPk || isCustomDashboards)
           ? { ...defaults, ...payload, organization_id: org }
           : { ...defaults, ...payload, id: req.request_id, organization_id: org };
+
+    if (table === 'CustomDashboards' && rowToInsert.is_default === true) {
+      await db.from('CustomDashboards').update({ is_default: false }).eq('is_default', true);
+    }
 
     const rows = checkDb(await db.from(table).insert(rowToInsert).select('*'));
     if (rows.length !== 1) fail('UNEXPECTED_RESULT', 'The create did not return exactly one record. Verify by request_id before retrying.');
@@ -873,6 +894,84 @@ export async function executeOperation(db, input, config) {
       }
       patch.buyBox = fields.Buyers.buyBox.parse({ ...previous, ...patch.buyBox });
     }
+    if (table === 'OffMarketProperties') {
+      const nowIso = new Date().toISOString();
+      const formatEst = iso => new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZoneName: 'short',
+      }).format(new Date(iso));
+
+      if (patch['Phone Number Status'] && typeof patch['Phone Number Status'] === 'object' && !Array.isArray(patch['Phone Number Status'])) {
+        let prevStatusMap = row['Phone Number Status'];
+        if (typeof prevStatusMap === 'string') {
+          try { prevStatusMap = JSON.parse(prevStatusMap); } catch { prevStatusMap = {}; }
+        }
+        if (!prevStatusMap || typeof prevStatusMap !== 'object' || Array.isArray(prevStatusMap)) {
+          prevStatusMap = {};
+        }
+
+        const stampedStatusMap = {};
+        const newlyFlaggedEntries = [];
+        for (const [k, v] of Object.entries(patch['Phone Number Status'])) {
+          if (!v || typeof v !== 'object') {
+            stampedStatusMap[k] = v;
+            continue;
+          }
+          const prevEntry = prevStatusMap[k] && typeof prevStatusMap[k] === 'object' ? prevStatusMap[k] : null;
+          const isNewOrChanged = !prevEntry || prevEntry.status !== v.status || prevEntry.phoneNumber !== v.phoneNumber;
+          const entryUpdatedAt = v.updatedAt || (isNewOrChanged ? nowIso : prevEntry?.updatedAt || nowIso);
+          const stampedEntry = { ...v, updatedAt: entryUpdatedAt };
+          stampedStatusMap[k] = stampedEntry;
+
+          if (isNewOrChanged && (v.status === 'Phone Number Does Not Work' || v.status === 'Wrong Phone Number')) {
+            newlyFlaggedEntries.push({
+              entryKey: k,
+              status: v.status,
+              phoneNumber: v.phoneNumber || null,
+              updatedAt: entryUpdatedAt,
+            });
+          }
+        }
+        patch['Phone Number Status'] = stampedStatusMap;
+
+        if (newlyFlaggedEntries.length > 0) {
+          let baseCalls = patch['Phone Call Tracker'] !== undefined ? patch['Phone Call Tracker'] : row['Phone Call Tracker'];
+          if (typeof baseCalls === 'string') {
+            try { baseCalls = JSON.parse(baseCalls); } catch { baseCalls = []; }
+          }
+          const nextCallLogs = Array.isArray(baseCalls) ? [...baseCalls] : [];
+          for (const item of newlyFlaggedEntries) {
+            const normDigits = String(item.phoneNumber || '').replace(/\D/g, '');
+            const itemMs = new Date(item.updatedAt).getTime();
+            const alreadyRepresented = nextCallLogs.some(c => {
+              if (!c || typeof c !== 'object') return false;
+              const cMs = c.loggedAt ? new Date(c.loggedAt).getTime() : NaN;
+              if (!Number.isFinite(cMs) || Math.abs(cMs - itemMs) > 120000) return false;
+              const cDigits = String(c.ownerPhoneNumber || c.phoneNumber || '').replace(/\D/g, '');
+              if (normDigits && cDigits && normDigits === cDigits) return true;
+              return String(c.message || '').includes(item.status);
+            });
+            if (!alreadyRepresented) {
+              nextCallLogs.unshift({
+                id: `call-status-${randomUUID().slice(0, 8)}`,
+                message: `I called the owner — ${item.status}`,
+                loggedAt: item.updatedAt,
+                loggedAtEst: formatEst(item.updatedAt),
+                loggedBy: 'DealDesk plugin',
+                ...(item.phoneNumber ? { ownerPhoneNumber: item.phoneNumber } : {}),
+              });
+            }
+          }
+          patch['Phone Call Tracker'] = nextCallLogs;
+        }
+      }
+    }
     if (table === 'PluginTasks') {
       patch = buildUpdateTaskPatch({
         currentRow: row,
@@ -898,6 +997,9 @@ export async function executeOperation(db, input, config) {
   if (row.pluginArchivedAt && !['restore', 'archive'].includes(req.action)) {
     fail('ARCHIVED', 'Restore this record before editing it.');
   }
+  if (table === 'CustomDashboards' && patch.is_default === true) {
+    await db.from('CustomDashboards').update({ is_default: false }).eq('is_default', true).neq('id', req.id);
+  }
   if (row.organization_id == null && org === 'org_azre_00001' && legacyNullOrgTables.has(table)) {
     patch = { ...patch, organization_id: org };
   }
@@ -907,6 +1009,45 @@ export async function executeOperation(db, input, config) {
   }
   const rows = checkDb(await updateQuery.select('*'));
   if (rows.length !== 1) fail('CONFLICT', 'The record changed during the update. Read it again before retrying.');
+
+  if (table === 'OffMarketProperties' && req.action === 'update') {
+    const prevInterested = row['Owner Interested'] === true;
+    const prevNotInterested = row['Owner Not Interested'] === true;
+    const nextInterested = rows[0]['Owner Interested'] === true;
+    const nextNotInterested = rows[0]['Owner Not Interested'] === true;
+    if ((nextInterested && !prevInterested) || (nextNotInterested && !prevNotInterested) || (!nextInterested && prevInterested) || (!nextNotInterested && prevNotInterested)) {
+      const statusLabel = nextInterested
+        ? 'Owner Interested'
+        : nextNotInterested
+          ? 'Owner Not Interested'
+          : 'Active Owner Prospect';
+      const nowIso = new Date().toISOString();
+      try {
+        await db.from('activity_logs').insert({
+          id: randomUUID(),
+          organization_id: org,
+          user_id: 'plugin-operator',
+          user_name: 'DealDesk plugin',
+          action_type: 'OWNER_INTEREST_STATUS',
+          entity_type: 'OFF_MARKET_PROPERTY',
+          entity_id: String(req.id),
+          entity_display: rows[0].Address || `Property #${req.id}`,
+          description: `Marked ${rows[0].Address || `Property #${req.id}`} as ${statusLabel}`,
+          metadata: {
+            propertyId: req.id,
+            status: statusLabel,
+            ownerInterested: nextInterested,
+            ownerNotInterested: nextNotInterested,
+            decidedAt: nowIso,
+          },
+          created_at: nowIso,
+        });
+      } catch {
+        // Non-blocking activity log
+      }
+    }
+  }
+
   return { record: expose(table, rows[0]) };
 }
 

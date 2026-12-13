@@ -88,6 +88,8 @@ export default async function handler(req: any, res: any) {
         ...(Array.isArray(rawInput.widget_types) ? { widget_types: rawInput.widget_types } : typeof rawInput.widget_types === 'string' && rawInput.widget_types ? { widget_types: rawInput.widget_types.split(',').map((s: string) => s.trim()).filter(Boolean) } : {}),
         ...(rawInput.dashboard_id !== undefined && rawInput.dashboard_id !== '' ? { dashboard_id: /^\d+$/.test(String(rawInput.dashboard_id)) ? Number(rawInput.dashboard_id) : String(rawInput.dashboard_id) } : {}),
         ...(rawInput.timeframe ? { timeframe: rawInput.timeframe } : {}),
+        ...(rawInput.owner_conversations_timeframe ? { owner_conversations_timeframe: rawInput.owner_conversations_timeframe } : {}),
+        ...(rawInput.off_market_outreach_timeframe ? { off_market_outreach_timeframe: rawInput.off_market_outreach_timeframe } : {}),
         ...(rawInput.include_chart !== undefined ? { include_chart: rawInput.include_chart === true || rawInput.include_chart === 'true' } : {}),
         ...(rawInput.include_custom_dashboards !== undefined ? { include_custom_dashboards: rawInput.include_custom_dashboards === true || rawInput.include_custom_dashboards === 'true' } : {}),
       };
@@ -164,6 +166,13 @@ export default async function handler(req: any, res: any) {
       };
       if (activePayload.id !== undefined && activePayload.id !== null && /^\d+$/.test(String(activePayload.id))) {
         activePayload.id = Number(activePayload.id);
+      }
+      if (activePayload.is_default === true) {
+        let clearDefaultQuery = ctx.db.from('CustomDashboards').update({ is_default: false }).eq('is_default', true);
+        if (activePayload.id !== undefined && activePayload.id !== null) {
+          clearDefaultQuery = clearDefaultQuery.neq('id', activePayload.id);
+        }
+        await clearDefaultQuery;
       }
 
       let { data, error } = await ctx.db.from('CustomDashboards').upsert(activePayload).select().single();

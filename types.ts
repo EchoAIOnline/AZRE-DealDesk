@@ -610,6 +610,7 @@ export type DashboardWidgetType =
   | 'total-owner-texts'
   | 'owner-texts-by-user'
   | 'owner-conversations'
+  | 'off-market-owner-outreach'
   | 'listings-removed'
   | 'offers-declined'
   | 'deal-canceled'

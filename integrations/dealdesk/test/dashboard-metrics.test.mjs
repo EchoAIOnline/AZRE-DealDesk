@@ -474,9 +474,13 @@ test('Backfilled Text Message Tracker and Phone Call Tracker entries deduplicate
   assert.equal(metrics.timeframeMetrics.totalOwnerTextsSent, 5);
   assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerTextsSent.uniquePropertiesCount, 2);
 
+  // "Owner Conversations" is linked to Conversation Tracker (1 live conversation)
+  assert.equal(metrics.timeframeMetrics.ownerConversationsCount, 1);
+  assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerConversations.uniquePropertiesCount, 1);
+
   // 1 legacy call (950) + 1 new call (950) + 1 tracker-only call (951) = 3 total calls (NOT 4!)
-  assert.equal(metrics.timeframeMetrics.ownerConversationsCount, 3);
-  assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerConversations.uniquePropertiesCount, 2);
+  assert.equal(metrics.offMarketTrackingSummary.phoneCalls.eventCount, 3);
+  assert.equal(metrics.reportingMetadata.metricBreakdowns.ownerPhoneCalls.uniquePropertiesCount, 2);
 
   // Live conversations & phone number status / DNC summary
   assert.equal(metrics.offMarketTrackingSummary.liveConversations.eventCount, 1);
@@ -487,5 +491,124 @@ test('Backfilled Text Message Tracker and Phone Call Tracker entries deduplicate
     wrongNumberCount: 1,
     uniquePropertiesWithFlaggedNumbers: 2,
     dncPropertiesCount: 1,
+    ownerInterestedCount: 0,
+    ownerNotInterestedCount: 0,
   });
+
+  // Off-Market Owner Outreach metrics with Phone Number Status move + DNC + Interest timestamps
+  const outreachProps = [
+    {
+      id: 960,
+      'Text Message Tracker': [
+        { id: 'sms-1', message: 'Texted owner', loggedAt: '2026-12-08T13:15:00.000Z', loggedBy: 'Ashar Zakar' },
+      ],
+      'Phone Call Tracker': [
+        { id: 'call-1', message: 'I called the owner — Phone Number Does Not Work', loggedAt: '2026-12-08T14:00:00.000Z', ownerPhoneNumber: '(404) 555-0303' },
+      ],
+      'Conversation Tracker': [
+        { id: 'conv-1', message: 'Spoke live with owner', loggedAt: '2026-12-08T14:15:00.000Z', loggedBy: 'Ashar Zakar' },
+      ],
+      'Phone Number Status': {
+        'Owner 1 Phone Number 1': { status: 'Phone Number Does Not Work', phoneNumber: '(404) 555-0303', updatedAt: '2026-12-08T14:00:00.000Z' },
+        // Move without pre-populated Phone Call Tracker entry must still count as 1 Phone Call Attempt
+        'Owner 1 Phone Number 2': { status: 'Wrong Phone Number', phoneNumber: '(404) 555-0404', updatedAt: '2026-12-08T14:30:00.000Z' },
+      },
+      'Owner Interested': true,
+      'DNC Status': true,
+      'DNC Date and Time': '2026-12-08T15:00:00.000Z',
+    },
+    {
+      id: 961,
+      'Owner Not Interested': true,
+    },
+  ];
+  const outreachLogs = [
+    { id: 'int-1', action_type: 'OWNER_INTEREST_STATUS', entity_type: 'OFF_MARKET_PROPERTY', entity_id: '960', created_at: '2026-12-08T15:05:00.000Z', metadata: { ownerInterested: true, decidedAt: '2026-12-08T15:05:00.000Z' } },
+    { id: 'int-2', action_type: 'OWNER_INTEREST_STATUS', entity_type: 'OFF_MARKET_PROPERTY', entity_id: '961', created_at: '2026-12-08T15:10:00.000Z', metadata: { ownerNotInterested: true, decidedAt: '2026-12-08T15:10:00.000Z' } },
+  ];
+  const outreachMetrics = computeAcquisitionDashboardMetrics({
+    offMarketProps: outreachProps,
+    activityLogs: outreachLogs,
+    users: [{ id: 'u1', name: 'Ashar Zakar' }],
+    now: dec8NoonEst,
+    timeframes: { default: 'today', offMarketOutreach: 'today' },
+  });
+  assert.deepEqual(outreachMetrics.timeframeMetrics.offMarketOutreach, {
+    timeframe: 'today',
+    textMessagesSent: 1,
+    phoneCallsMade: 2,
+    liveConversations: 1,
+    wrongPhoneNumbers: 1,
+    phoneNumberDoesNotWork: 1,
+    ownerNotInterested: 1,
+    ownerInterested: 1,
+    dncCount: 1,
+    uniquePropertiesTexted: 1,
+    uniquePropertiesCalled: 1,
+    uniquePropertiesConversed: 1,
+    totals: {
+      wrongPhoneNumbers: 1,
+      phoneNumberDoesNotWork: 1,
+      ownerNotInterested: 1,
+      ownerInterested: 1,
+      dncCount: 1,
+    },
+  });
+
+  // Historical Owner Interested / Owner Not Interested without OWNER_INTEREST_STATUS logs,
+  // plus Owner Not Interested flagged alongside Trash / "I'm Not Interested", and stamped Notes fallback
+  const satDec12NoonEst = new Date('2026-12-12T17:00:00.000Z');
+  const historicalOutreachProps = [
+    {
+      id: 970,
+      'Owner Interested': true,
+      'Conversation Tracker': [
+        { id: 'c-hist-1', message: 'Spoke live', loggedAt: '2026-12-09T19:15:00.000Z', loggedBy: 'Ashar Zakar' },
+      ],
+    },
+    {
+      id: 971,
+      'Owner Not Interested': true,
+      Trash: true,
+      Notes: ['Ashar Zakar • Dec 10, 2026, 2:30 PM EST - Owner declined offer'],
+    },
+    {
+      id: 972,
+      'Owner Not Interested': true,
+      "I'm Not Interested": true,
+      created_at: '2026-11-15T16:00:00.000Z',
+    },
+    {
+      id: 973,
+      'Owner Not Interested': true,
+      // No timestamps anywhere -> should be in totals only, never fabricated into today/week
+    },
+  ];
+
+  const weekHistorical = computeAcquisitionDashboardMetrics({
+    offMarketProps: historicalOutreachProps,
+    now: satDec12NoonEst,
+    timeframes: { default: 'week', offMarketOutreach: 'week' },
+  });
+  assert.equal(weekHistorical.timeframeMetrics.offMarketOutreach.ownerInterested, 1);
+  assert.equal(weekHistorical.timeframeMetrics.offMarketOutreach.ownerNotInterested, 1);
+  assert.equal(weekHistorical.timeframeMetrics.offMarketOutreach.totals.ownerInterested, 1);
+  assert.equal(weekHistorical.timeframeMetrics.offMarketOutreach.totals.ownerNotInterested, 3);
+
+  const todayHistorical = computeAcquisitionDashboardMetrics({
+    offMarketProps: historicalOutreachProps,
+    now: satDec12NoonEst,
+    timeframes: { default: 'today', offMarketOutreach: 'today' },
+  });
+  assert.equal(todayHistorical.timeframeMetrics.offMarketOutreach.ownerInterested, 0);
+  assert.equal(todayHistorical.timeframeMetrics.offMarketOutreach.ownerNotInterested, 0);
+
+  const yearHistorical = computeAcquisitionDashboardMetrics({
+    offMarketProps: historicalOutreachProps,
+    now: satDec12NoonEst,
+    timeframes: { default: 'year', offMarketOutreach: 'year' },
+  });
+  assert.equal(yearHistorical.timeframeMetrics.offMarketOutreach.ownerInterested, 1);
+  assert.equal(yearHistorical.timeframeMetrics.offMarketOutreach.ownerNotInterested, 2);
 });
+

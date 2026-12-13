@@ -52,7 +52,10 @@ export const getDefaultDashboardWidgets = (): DashboardWidgetItem[] => [
   { id: 'w-offers-declined', widgetType: 'offers-declined', x: 408, y: 1084, width: 384, height: 120, zIndex: 18 },
   { id: 'w-deal-canceled', widgetType: 'deal-canceled', x: 816, y: 1084, width: 384, height: 120, zIndex: 19 },
 
-  // Row 7: Recent Deals & Activity Feed
-  { id: 'w-recent-deals', widgetType: 'recent-deals', x: 0, y: 1228, width: 796, height: 470, zIndex: 20 },
-  { id: 'w-activity-feed', widgetType: 'activity-feed', x: 816, y: 1228, width: 384, height: 470, zIndex: 21 },
+  // Row 7: Off-Market Owner Outreach Summary
+  { id: 'w-off-market-owner-outreach', widgetType: 'off-market-owner-outreach', x: 0, y: 1228, width: 1200, height: 260, zIndex: 20 },
+
+  // Row 8: Recent Deals & Activity Feed
+  { id: 'w-recent-deals', widgetType: 'recent-deals', x: 0, y: 1512, width: 796, height: 470, zIndex: 21 },
+  { id: 'w-activity-feed', widgetType: 'activity-feed', x: 816, y: 1512, width: 384, height: 470, zIndex: 22 },
 ];

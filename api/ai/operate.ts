@@ -570,6 +570,9 @@ export default async function handler(req: any, res: any) {
             updatedAt: now,
             ...payload,
           };
+          if (insertPayload.is_default === true) {
+            await supabase.from("CustomDashboards").update({ is_default: false }).eq("is_default", true);
+          }
         }
         if (table === "Buyers") {
           insertPayload = normalizeBuyerWritePayload(insertPayload);
@@ -617,6 +620,13 @@ export default async function handler(req: any, res: any) {
             : table === "Agents"
               ? normalizeAgentWritePayload(payload)
               : payload;
+        if (table === "CustomDashboards" && !Array.isArray(updatePayload) && typeof updatePayload === "object" && updatePayload.is_default === true) {
+          let clearDefaultQuery = supabase.from("CustomDashboards").update({ is_default: false }).eq("is_default", true);
+          if (id !== undefined) {
+            clearDefaultQuery = clearDefaultQuery.neq("id", id);
+          }
+          await clearDefaultQuery;
+        }
         let updateQuery = supabase.from(table).update(updatePayload);
         if (id !== undefined) {
           updateQuery = updateQuery.eq("id", id);

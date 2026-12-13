@@ -49,6 +49,17 @@ export const CLOSED_STATUSES = [
   'Deal Successfully Closed'
 ];
 
+export const ARCHIVED_STATUSES = [
+  ...DECLINED_STATUSES,
+  ...CANCELED_STATUSES,
+  ...CLOSED_STATUSES
+];
+
+export const ACTIVE_OFFER_DECISIONS = [
+  ...POTENTIAL_STATUSES,
+  ...UNDER_CONTRACT_STATUSES
+];
+
 export const DFD_PIPELINE_STATUSES = [
   'Available',
   'No Longer Available'

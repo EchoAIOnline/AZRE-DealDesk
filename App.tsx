@@ -46,7 +46,7 @@ import { generateId, getLogTimestamp, loadGoogleMapsScript, formatCurrency, form
 import { buildProjectFromComparable, doesBuyerProjectTrackerMatchQuery, getBuyerProjectTrackerList } from './shared/compProjectMatching.mjs';
 import { formatEasternDateKey, parseExplicitYearLogTimestamp } from './shared/dashboardMetrics.mjs';
 import { User as UserType, Deal, Agent, Brokerage, FilterConfig, CalcData, Buyer, BuyBox, Wholesaler, Contact, EmailList } from './types';
-import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
+import { POTENTIAL_STATUSES, SELLER_ACCEPTED_OFFER_STATUSES, UNDER_CONTRACT_STATUSES, DECLINED_STATUSES, CANCELED_STATUSES, CLOSED_STATUSES, ARCHIVED_STATUSES, ACTIVE_OFFER_DECISIONS, GOOGLE_MAPS_API_KEY, GOOGLE_SCRIPT_URL, COUNTER_STATUSES, SUB_MARKETS, COUNTIES, BUYER_STATUS_TABS, AGENT_STATUS_TABS, WHOLESALER_STATUS_TABS, OFFER_DECISIONS, DFD_PIPELINE_STATUSES } from './constants';
 
 export default function App() {
   const location = useLocation();
@@ -218,7 +218,7 @@ export default function App() {
 
   const [pipelineStage, setPipelineStage] = useState<string>(() => {
       const saved = localStorage.getItem('azre-pipeline-stage');
-      const validStages = ['All Deals', 'Queue', 'Active MLS Pipeline', 'Active Off-Market Pipeline'];
+      const validStages = ['All Deals', 'Queue', 'Active MLS Pipeline', 'Active Off-Market Pipeline', 'Archived'];
       return (saved && validStages.includes(saved)) ? saved : 'All Deals';
   });
   useEffect(() => localStorage.setItem('azre-pipeline-stage', pipelineStage), [pipelineStage]);
@@ -2221,13 +2221,16 @@ export default function App() {
         else if (pipelineStage === 'No Longer Available') statusesToShow = ['No Longer Available'];
     } else {
         const isOffMarketDeal = (d: Deal) => d.listingType === 'Off-Market' || d.pipelineType === 'off-market';
-        const isQueueDeal = (d: Deal) => d.queueStatus !== 'In Pipeline' && (d.queueStatus === 'In Queue' || d.pipelineType === 'azre-queue');
+        const isArchivedDeal = (d: Deal) => ARCHIVED_STATUSES.includes(d.offerDecision) || d.offerDecision === 'Canceled';
+        const isQueueDeal = (d: Deal) => !isArchivedDeal(d) && d.queueStatus !== 'In Pipeline' && (d.queueStatus === 'In Queue' || d.pipelineType === 'azre-queue');
         const isActiveOffMarketDeal = (d: Deal) => {
+            if (isArchivedDeal(d)) return false;
             if (d.queueStatus === 'In Queue') return false;
             if (d.queueStatus === 'In Pipeline') return d.listingType === 'Off-Market';
             return isOffMarketDeal(d) && d.pipelineType !== 'azre-queue';
         };
         const isActiveMlsDeal = (d: Deal) => {
+            if (isArchivedDeal(d)) return false;
             if (d.queueStatus === 'In Queue') return false;
             if (d.queueStatus === 'In Pipeline') return d.listingType !== 'Off-Market';
             return (d.pipelineType === 'mls' || !d.pipelineType) && d.listingType !== 'Off-Market' && d.pipelineType !== 'azre-queue';
@@ -2244,23 +2247,29 @@ export default function App() {
             dealsToGroup = filteredDeals.filter(isActiveMlsDeal);
         } else if (pipelineStage === 'Active Off-Market Pipeline') {
             dealsToGroup = filteredDeals.filter(isActiveOffMarketDeal);
+        } else if (pipelineStage === 'Archived') {
+            dealsToGroup = filteredDeals.filter(isArchivedDeal);
         }
 
         if (filterConfig.type === 'Show Counter Offers Only') {
             statusesToShow = COUNTER_STATUSES;
+        } else if (pipelineStage === 'Archived') {
+            statusesToShow = ARCHIVED_STATUSES;
         } else if ((pipelineStage === 'Active MLS Pipeline' || pipelineStage === 'Active Off-Market Pipeline') && pipelineSubStage) {
             switch (pipelineSubStage) {
                 case 'Potential': statusesToShow = POTENTIAL_STATUSES; break;
                 case 'Seller Accepted Offer': statusesToShow = SELLER_ACCEPTED_OFFER_STATUSES; break;
                 case 'Under Contract': statusesToShow = UNDER_CONTRACT_STATUSES.filter(s => !SELLER_ACCEPTED_OFFER_STATUSES.includes(s)); break;
-                case 'Closed': statusesToShow = CLOSED_STATUSES; break;
-                case 'Declined': statusesToShow = DECLINED_STATUSES; break;
-                case 'Canceled': statusesToShow = CANCELED_STATUSES; break;
-                default: statusesToShow = OFFER_DECISIONS; break;
+                default: statusesToShow = ACTIVE_OFFER_DECISIONS; break;
             }
-        } else {
+        } else if (pipelineStage === 'All Deals') {
             const uniqueStatuses = Array.from(new Set(dealsToGroup.map(d => d.offerDecision))).filter(Boolean) as string[];
             statusesToShow = Array.from(new Set([...OFFER_DECISIONS, ...uniqueStatuses]));
+        } else {
+            const uniqueStatuses = Array.from(new Set(dealsToGroup.map(d => d.offerDecision))).filter(Boolean) as string[];
+            statusesToShow = Array.from(new Set([...ACTIVE_OFFER_DECISIONS, ...uniqueStatuses])).filter(
+                s => !ARCHIVED_STATUSES.includes(s) && s !== 'Canceled'
+            );
         }
     }
 

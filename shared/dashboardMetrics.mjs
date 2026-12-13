@@ -310,6 +310,104 @@ export function parseExplicitYearLogTimestamp(line) {
   return null;
 }
 
+const EASTERN_NAMED_MONTHS = {
+  jan: 1,
+  feb: 2,
+  mar: 3,
+  apr: 4,
+  may: 5,
+  jun: 6,
+  jul: 7,
+  aug: 8,
+  sep: 9,
+  oct: 10,
+  nov: 11,
+  dec: 12,
+};
+
+export function parseOffMarketNoteTimestamp(line) {
+  if (typeof line !== 'string' || !line.trim()) return null;
+  const trimmed = line.trim();
+
+  // Matches UI stamped note: "<User> • Dec 9, 2026, 7:48 PM EST - <body>"
+  const uiMatch = trimmed.match(
+    /^.+?\s+•\s+([A-Za-z]{3})\s+(\d{1,2}),\s+(\d{4}),\s+(\d{1,2}):(\d{2})\s+(AM|PM)(?:\s+[A-Z]{2,5})?\s+-/i,
+  );
+  if (uiMatch) {
+    const mon = EASTERN_NAMED_MONTHS[uiMatch[1].toLowerCase()];
+    const day = Number(uiMatch[2]);
+    const year = Number(uiMatch[3]);
+    let hour = Number(uiMatch[4]) % 12;
+    if (uiMatch[6].toUpperCase() === 'PM') hour += 12;
+    const minute = Number(uiMatch[5]);
+    if (mon && day >= 1 && day <= 31 && year >= 2000) {
+      return easternWallClockToUtcDate(year, mon, day, hour, minute, 0, 0);
+    }
+  }
+
+  return parseExplicitYearLogTimestamp(trimmed);
+}
+
+function getLatestOffMarketActivityTimestamp(prop) {
+  if (!prop || typeof prop !== 'object') return null;
+  let latest = null;
+  const consider = (d) => {
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return;
+    if (!latest || d.getTime() > latest.getTime()) {
+      latest = d;
+    }
+  };
+
+  consider(parseTimestampOrEasternDate(prop.updatedAt ?? prop.updated_at));
+  consider(
+    parseTimestampOrEasternDate(prop['DNC Date and Time'] ?? prop['DNC Date & Time'] ?? prop.dncDateTime),
+  );
+
+  for (const tryNum of [1, 2, 3]) {
+    consider(parseTimestampOrEasternDate(prop[`Called Try ${tryNum} Date and Time`]));
+    consider(parseTimestampOrEasternDate(prop[`TMS ${tryNum} Date and Time`]));
+  }
+
+  for (const trackerCol of ['Conversation Tracker', 'Phone Call Tracker', 'Text Message Tracker']) {
+    const raw = parseJsonSafe(prop[trackerCol], prop[trackerCol]);
+    const list = Array.isArray(raw)
+      ? raw
+      : raw && typeof raw === 'object' && Array.isArray(raw.entries)
+        ? raw.entries
+        : [];
+    for (const entry of list) {
+      if (!entry || typeof entry !== 'object') continue;
+      consider(
+        parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst),
+      );
+    }
+  }
+
+  const phoneStatusRaw = parseJsonSafe(prop['Phone Number Status'], prop['Phone Number Status']);
+  const statusItems = Array.isArray(phoneStatusRaw)
+    ? phoneStatusRaw
+    : phoneStatusRaw && typeof phoneStatusRaw === 'object'
+      ? Object.values(phoneStatusRaw)
+      : [];
+  for (const item of statusItems) {
+    if (!item || typeof item !== 'object') continue;
+    consider(parseTimestampOrEasternDate(item.updatedAt || item.loggedAt || item.timestamp || item.dateTime));
+  }
+
+  const notesRaw = parseJsonSafe(prop.Notes ?? prop.notes, prop.Notes ?? prop.notes);
+  const noteLines = Array.isArray(notesRaw)
+    ? notesRaw
+    : typeof notesRaw === 'string' && notesRaw.trim()
+      ? notesRaw.split(/\r?\n+/)
+      : [];
+  for (const line of noteLines) {
+    if (typeof line !== 'string') continue;
+    consider(parseOffMarketNoteTimestamp(line));
+  }
+
+  return latest;
+}
+
 export function deduplicateDeals(deals) {
   const byId = new Map();
   for (const deal of Array.isArray(deals) ? deals : []) {
@@ -664,7 +762,23 @@ export function extractAgentCommunicationEvents(agents, activityLogs = []) {
   return { textEvents, conversationEvents };
 }
 
-export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = []) {
+function isFlagTrueValue(val) {
+  return (
+    val === true ||
+    val === 1 ||
+    (typeof val === 'string' && ['true', 'yes', '1'].includes(val.trim().toLowerCase()))
+  );
+}
+
+function normalizePhoneDigits(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return digits.slice(1);
+  }
+  return digits;
+}
+
+export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = [], allActivityLogs = []) {
   const byId = new Map();
   for (const p of Array.isArray(offMarketProps) ? offMarketProps : []) {
     if (!p || p.id == null || p.pluginArchivedAt != null) continue;
@@ -701,6 +815,57 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         logByPropAndTry.set(`${entityId}:any`, log.user_name || 'Unknown User');
       }
     }
+  }
+
+  // Index OWNER_INTEREST_STATUS & UPDATE logs for Owner Interested / Owner Not Interested decision timestamps
+  const ownerInterestLogsByProp = new Map();
+  for (const log of Array.isArray(allActivityLogs) ? allActivityLogs : []) {
+    if (!log || log.pluginArchivedAt != null) continue;
+    const entityType = String(log.entity_type || '').toUpperCase();
+    if (entityType !== 'OFF_MARKET_PROPERTY' && entityType !== 'OFFMARKETPROPERTIES') continue;
+    const actionType = String(log.action_type || '').toUpperCase();
+    const meta = parseJsonSafe(log.metadata, {});
+    const entityId = String(log.entity_id || meta?.propertyId || '');
+    if (!entityId) continue;
+
+    const descStr = String(log.description || '');
+    const isInterestAction =
+      actionType === 'OWNER_INTEREST_STATUS' ||
+      (actionType === 'UPDATE' &&
+        (meta?.ownerInterested !== undefined ||
+          meta?.ownerNotInterested !== undefined ||
+          meta?.['Owner Interested'] !== undefined ||
+          meta?.['Owner Not Interested'] !== undefined ||
+          /\bOwner (?:Not )?Interested\b/i.test(descStr)));
+    if (!isInterestAction) continue;
+
+    const decidedDate = parseTimestampOrEasternDate(
+      meta?.decidedAt ||
+        meta?.['Owner Interested Date and Time'] ||
+        meta?.['Owner Not Interested Date and Time'] ||
+        log.created_at,
+    );
+    if (!decidedDate) continue;
+    const prev = ownerInterestLogsByProp.get(entityId) || {};
+    const statusStr = String(meta?.status || '');
+    const markedInterested =
+      meta?.ownerInterested === true ||
+      meta?.['Owner Interested'] === true ||
+      statusStr === 'Owner Interested' ||
+      (/\bOwner Interested\b/i.test(descStr) && !/\bOwner Not Interested\b/i.test(descStr));
+    const markedNotInterested =
+      meta?.ownerNotInterested === true ||
+      meta?.['Owner Not Interested'] === true ||
+      statusStr === 'Owner Not Interested' ||
+      /\bOwner Not Interested\b/i.test(descStr);
+
+    if (markedInterested && (!prev.ownerInterestedAt || decidedDate.getTime() > prev.ownerInterestedAt.getTime())) {
+      prev.ownerInterestedAt = decidedDate;
+    }
+    if (markedNotInterested && (!prev.ownerNotInterestedAt || decidedDate.getTime() > prev.ownerNotInterestedAt.getTime())) {
+      prev.ownerNotInterestedAt = decidedDate;
+    }
+    ownerInterestLogsByProp.set(entityId, prev);
   }
 
   const DEDUPE_WINDOW_MS = 2 * 60 * 1000;
@@ -744,7 +909,11 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
     }
 
     const smsTrackerRaw = parseJsonSafe(prop['Text Message Tracker'], prop['Text Message Tracker']);
-    const smsTrackerEntries = Array.isArray(smsTrackerRaw) ? smsTrackerRaw : [];
+    const smsTrackerEntries = Array.isArray(smsTrackerRaw)
+      ? smsTrackerRaw
+      : smsTrackerRaw && typeof smsTrackerRaw === 'object' && Array.isArray(smsTrackerRaw.entries)
+        ? smsTrackerRaw.entries
+        : [];
     const seenSmsTrackerIds = new Set();
     const tmsTimes = tmsTimesByProp.get(propId) || [];
     for (const entry of smsTrackerEntries) {
@@ -760,7 +929,9 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         continue;
       }
 
-      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      const parsed = parseTimestampOrEasternDate(
+        entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst,
+      );
       if (!parsed) continue;
       const ms = parsed.getTime();
 
@@ -820,9 +991,11 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
     });
   }
 
-  const conversationEvents = [];
+  const phoneCallEvents = [];
   const recordedCallTries = new Set();
   const callTimesByProp = new Map();
+  const callTrackerDetailsByProp = new Map();
+
   for (const prop of byId.values()) {
     const propId = String(prop.id);
     for (const tryNum of [1, 2, 3]) {
@@ -831,7 +1004,7 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         if (parsed) {
           recordedCallTries.add(`${propId}:${tryNum}`);
           recordPropTime(callTimesByProp, propId, parsed.getTime());
-          conversationEvents.push({
+          phoneCallEvents.push({
             propertyId: propId,
             tryNum,
             date: parsed,
@@ -842,9 +1015,15 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
     }
 
     const callTrackerRaw = parseJsonSafe(prop['Phone Call Tracker'], prop['Phone Call Tracker']);
-    const callTrackerEntries = Array.isArray(callTrackerRaw) ? callTrackerRaw : [];
+    const callTrackerEntries = Array.isArray(callTrackerRaw)
+      ? callTrackerRaw
+      : callTrackerRaw && typeof callTrackerRaw === 'object' && Array.isArray(callTrackerRaw.entries)
+        ? callTrackerRaw.entries
+        : [];
     const seenCallTrackerIds = new Set();
     const callTimes = callTimesByProp.get(propId) || [];
+    const trackerDetails = [];
+
     for (const entry of callTrackerEntries) {
       if (!entry || typeof entry !== 'object') continue;
       const entryId = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim() : null;
@@ -858,7 +1037,9 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         continue;
       }
 
-      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      const parsed = parseTimestampOrEasternDate(
+        entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst,
+      );
       if (!parsed) continue;
       const ms = parsed.getTime();
 
@@ -866,25 +1047,83 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         continue;
       }
 
-      conversationEvents.push({
+      trackerDetails.push({
+        ms,
+        phoneDigits: normalizePhoneDigits(entry.ownerPhoneNumber || entry.phoneNumber),
+        message: String(entry.message || ''),
+      });
+      phoneCallEvents.push({
         propertyId: propId,
         tryNum: legacyCallMatch ? Number(legacyCallMatch[1]) : null,
         date: parsed,
         source: 'OffMarketProperties.PhoneCallTracker',
       });
     }
+    callTrackerDetailsByProp.set(propId, trackerDetails);
   }
 
   const liveConversationEvents = [];
+  const phoneStatusEvents = [];
+  const ownerInterestedEvents = [];
+  const ownerNotInterestedEvents = [];
+  const dncEvents = [];
   let dncPropertiesCount = 0;
   let doesNotWorkCount = 0;
   let wrongNumberCount = 0;
+  let ownerInterestedCount = 0;
+  let ownerNotInterestedCount = 0;
+  let phoneNumberStatusCallsAdded = 0;
   const uniqueFlaggedProps = new Set();
 
   for (const prop of byId.values()) {
     const propId = String(prop.id);
-    if (prop['DNC Status'] === true) {
+    const isOwnerInt = isFlagTrueValue(prop['Owner Interested']);
+    const isOwnerNotInt = isFlagTrueValue(prop['Owner Not Interested']) && !isOwnerInt;
+    const logInterestDates = ownerInterestLogsByProp.get(propId) || null;
+    const resolveFallbackActivityOrCreated = () =>
+      getLatestOffMarketActivityTimestamp(prop) ||
+      parseTimestampOrEasternDate(prop.created_at || prop.createdAt);
+
+    if (isOwnerInt) {
+      ownerInterestedCount += 1;
+      const oiDate =
+        parseTimestampOrEasternDate(
+          prop['Owner Interested Date and Time'] ||
+            prop['Owner Interested At'] ||
+            prop.ownerInterestedAt ||
+            logInterestDates?.ownerInterestedAt,
+        ) || resolveFallbackActivityOrCreated();
+      ownerInterestedEvents.push({
+        propertyId: propId,
+        date: oiDate,
+      });
+    }
+
+    if (isOwnerNotInt) {
+      ownerNotInterestedCount += 1;
+      const oniDate =
+        parseTimestampOrEasternDate(
+          prop['Owner Not Interested Date and Time'] ||
+            prop['Owner Not Interested At'] ||
+            prop.ownerNotInterestedAt ||
+            logInterestDates?.ownerNotInterestedAt,
+        ) || resolveFallbackActivityOrCreated();
+      ownerNotInterestedEvents.push({
+        propertyId: propId,
+        date: oniDate,
+      });
+    }
+
+    if (isFlagTrueValue(prop['DNC Status'])) {
       dncPropertiesCount += 1;
+      const dncDate =
+        parseTimestampOrEasternDate(
+          prop['DNC Date and Time'] || prop['DNC Date & Time'] || prop.dncDateTime,
+        ) || resolveFallbackActivityOrCreated();
+      dncEvents.push({
+        propertyId: propId,
+        date: dncDate,
+      });
     }
 
     const convTrackerRaw = parseJsonSafe(prop['Conversation Tracker'], prop['Conversation Tracker']);
@@ -901,7 +1140,9 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
         if (seenConvIds.has(entryId)) continue;
         seenConvIds.add(entryId);
       }
-      const parsed = parseTimestampOrEasternDate(entry.loggedAt || entry.timestamp || entry.dateTime);
+      const parsed = parseTimestampOrEasternDate(
+        entry.loggedAt || entry.timestamp || entry.dateTime || entry.loggedAtEst,
+      );
       if (!parsed) continue;
       liveConversationEvents.push({
         propertyId: propId,
@@ -919,15 +1160,56 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
       : phoneStatusRaw && typeof phoneStatusRaw === 'object'
         ? Object.values(phoneStatusRaw)
         : [];
+    const callTrackerDetails = callTrackerDetailsByProp.get(propId) || [];
     let propHasFlagged = false;
     for (const item of statusItems) {
       const statusVal = typeof item === 'string' ? item : item && typeof item === 'object' ? item.status : null;
+      if (statusVal !== 'Phone Number Does Not Work' && statusVal !== 'Wrong Phone Number') continue;
+
       if (statusVal === 'Phone Number Does Not Work') {
         doesNotWorkCount += 1;
         propHasFlagged = true;
-      } else if (statusVal === 'Wrong Phone Number') {
+      } else {
         wrongNumberCount += 1;
         propHasFlagged = true;
+      }
+
+      const rawUpdatedAt =
+        item && typeof item === 'object'
+          ? item.updatedAt || item.loggedAt || item.timestamp || item.dateTime
+          : null;
+      const updatedDate = parseTimestampOrEasternDate(rawUpdatedAt);
+      const itemPhone = item && typeof item === 'object' ? item.phoneNumber : null;
+      const itemDigits = normalizePhoneDigits(itemPhone);
+
+      phoneStatusEvents.push({
+        propertyId: propId,
+        status: statusVal,
+        phoneNumber: itemPhone || null,
+        date: updatedDate,
+      });
+
+      // Every Phone Number Status move counts as a Phone Call Attempt when not already represented in Phone Call Tracker
+      if (updatedDate) {
+        const updatedMs = updatedDate.getTime();
+        const coveredByCallTracker = callTrackerDetails.some(c => {
+          const closeInTime = Math.abs(c.ms - updatedMs) <= DEDUPE_WINDOW_MS;
+          if (!closeInTime) return false;
+          if (itemDigits && c.phoneDigits) {
+            return itemDigits === c.phoneDigits;
+          }
+          if (c.message.includes(statusVal)) return true;
+          return !c.phoneDigits && !itemDigits && Math.abs(c.ms - updatedMs) <= 5000;
+        });
+        if (!coveredByCallTracker) {
+          phoneNumberStatusCallsAdded += 1;
+          phoneCallEvents.push({
+            propertyId: propId,
+            tryNum: null,
+            date: updatedDate,
+            source: 'OffMarketProperties.PhoneNumberStatus',
+          });
+        }
       }
     }
     if (propHasFlagged) uniqueFlaggedProps.add(propId);
@@ -935,14 +1217,22 @@ export function extractOwnerCommunicationEvents(offMarketProps, ownerTextLogs = 
 
   return {
     textEvents,
-    conversationEvents,
+    phoneCallEvents,
+    conversationEvents: phoneCallEvents,
     liveConversationEvents,
+    phoneStatusEvents,
+    ownerInterestedEvents,
+    ownerNotInterestedEvents,
+    dncEvents,
+    phoneNumberStatusCallsAdded,
     phoneStatusSummary: {
       totalFlaggedNumbers: doesNotWorkCount + wrongNumberCount,
       doesNotWorkCount,
       wrongNumberCount,
       uniquePropertiesWithFlaggedNumbers: uniqueFlaggedProps.size,
       dncPropertiesCount,
+      ownerInterestedCount,
+      ownerNotInterestedCount,
     },
   };
 }
@@ -966,9 +1256,10 @@ export function buildMetricDefinitions() {
     totalAgentTextsSent: 'Unique agents with sentTextToAgent active and text timestamp within [start, end).',
     agentConversationsCount: 'Unique agents with spokeWithAgent active and conversation timestamp within [start, end).',
     totalOwnerTextsSent: 'Individual verified off-market owner SMS sends (Text Message Tracker + deduplicated legacy Tries 1-3 + unlinked OWNER_TEXT_SENT logs) within [start, end), with unique property count reported separately in metricBreakdowns.',
-    ownerConversationsCount: 'Individual verified off-market owner call attempts (Phone Call Tracker + deduplicated legacy Called Owner Try 1-3) with timestamp within [start, end), with unique property count reported separately in metricBreakdowns.',
-    ownerLiveConversations: 'Individual live owner conversations logged in OffMarketProperties["Conversation Tracker"] within [start, end), with unique property count reported in metricBreakdowns and offMarketTrackingSummary.',
-    offMarketPhoneStatus: 'Current counts of Phone Number Does Not Work, Wrong Phone Number, and DNC Status properties across active OffMarketProperties.',
+    ownerConversationsCount: 'Individual live owner conversations logged in OffMarketProperties["Conversation Tracker"] within [start, end), with unique property count reported separately in metricBreakdowns.',
+    offMarketPhoneCalls: 'Individual verified off-market owner phone call attempts (Phone Call Tracker + deduplicated legacy Called Owner Try 1-3 + deduplicated Phone Number Status moves) within [start, end).',
+    offMarketOutreach: 'Unified off-market outreach breakdown over [start, end) covering Text Messages Sent, Phone Calls Made (Phone Call Tracker + Phone Number Status attempts), Live Conversations (Conversation Tracker), Wrong Phone Numbers, Phone Number Does Not Work, Owner Not Interested, Owner Interested, and DNC count.',
+    offMarketPhoneStatus: 'Current counts of Phone Number Does Not Work, Wrong Phone Number, Owner Interested, Owner Not Interested, and DNC Status properties across active OffMarketProperties.',
     upcomingTasks: 'Open tasks and agent/buyer follow-ups scheduled on or after today midnight Eastern Time.',
   };
 }
@@ -1003,6 +1294,7 @@ export function computeAcquisitionDashboardMetrics({
   const totalOwnerTextsTf = timeframes.ownerTexts || defaultTf;
   const userOwnerTextsTf = timeframes.userOwnerTexts || totalOwnerTextsTf;
   const ownerConvosTf = timeframes.ownerConvos || totalOwnerTextsTf;
+  const offMarketOutreachTf = timeframes.offMarketOutreach || defaultTf;
 
   const dedupedDeals = deduplicateDeals(deals);
 
@@ -1132,6 +1424,7 @@ export function computeAcquisitionDashboardMetrics({
   const totalOwnerTextsRange = getEasternTimeframeRange(totalOwnerTextsTf, now);
   const userOwnerTextsRange = getEasternTimeframeRange(userOwnerTextsTf, now);
   const ownerConvosRange = getEasternTimeframeRange(ownerConvosTf, now);
+  const offMarketOutreachRange = getEasternTimeframeRange(offMarketOutreachTf, now);
 
   const dealsAddedCount = dedupedDeals.filter(d =>
     isWithinHalfOpenRange(creationEventByDealId.get(String(d.id))?.date, dealsAddedRange.start, dealsAddedRange.end),
@@ -1195,10 +1488,14 @@ export function computeAcquisitionDashboardMetrics({
     : allLogs.filter(l => l.action_type === 'OWNER_TEXT_SENT');
   const {
     textEvents: ownerTextEvents,
-    conversationEvents: ownerConvoEvents,
+    phoneCallEvents: ownerPhoneCallEvents,
     liveConversationEvents: ownerLiveConvoEvents,
+    phoneStatusEvents,
+    ownerInterestedEvents,
+    ownerNotInterestedEvents,
+    dncEvents,
     phoneStatusSummary,
-  } = extractOwnerCommunicationEvents(offMarketProps, effectiveOwnerTextLogs);
+  } = extractOwnerCommunicationEvents(offMarketProps, effectiveOwnerTextLogs, allLogs);
   const ownerTextsSentByUser = Object.fromEntries((users || []).map(u => [u.name, 0]));
   let totalOwnerTextsSent = 0;
   const uniqueOwnerTextProps = new Set();
@@ -1213,23 +1510,107 @@ export function computeAcquisitionDashboardMetrics({
     }
   }
 
-  let ownerConversationsCount = 0;
+  // Phone Call Tracker (+ Phone Number Status attempts) metrics for tracking summary
+  let phoneCallsInOwnerConvosRange = 0;
   const uniqueOwnerCallProps = new Set();
-  for (const ev of ownerConvoEvents) {
+  for (const ev of ownerPhoneCallEvents) {
     if (isWithinHalfOpenRange(ev.date, ownerConvosRange.start, ownerConvosRange.end)) {
-      ownerConversationsCount += 1;
+      phoneCallsInOwnerConvosRange += 1;
       if (ev.propertyId) uniqueOwnerCallProps.add(ev.propertyId);
     }
   }
 
-  let ownerLiveConversationsCount = 0;
+  // "Owner Conversations" widget is linked directly to Conversation Tracker (live conversations)
+  let ownerConversationsCount = 0;
   const uniqueOwnerLiveConvoProps = new Set();
   for (const ev of ownerLiveConvoEvents) {
     if (isWithinHalfOpenRange(ev.date, ownerConvosRange.start, ownerConvosRange.end)) {
-      ownerLiveConversationsCount += 1;
+      ownerConversationsCount += 1;
       if (ev.propertyId) uniqueOwnerLiveConvoProps.add(ev.propertyId);
     }
   }
+
+  // "Off-Market Owner Outreach" widget metrics (scoped to offMarketOutreachRange)
+  let outreachTextsSent = 0;
+  const uniqueOutreachTextProps = new Set();
+  for (const ev of ownerTextEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachTextsSent += 1;
+      if (ev.propertyId) uniqueOutreachTextProps.add(ev.propertyId);
+    }
+  }
+
+  let outreachPhoneCallsMade = 0;
+  const uniqueOutreachCallProps = new Set();
+  for (const ev of ownerPhoneCallEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachPhoneCallsMade += 1;
+      if (ev.propertyId) uniqueOutreachCallProps.add(ev.propertyId);
+    }
+  }
+
+  let outreachLiveConversations = 0;
+  const uniqueOutreachConvoProps = new Set();
+  for (const ev of ownerLiveConvoEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachLiveConversations += 1;
+      if (ev.propertyId) uniqueOutreachConvoProps.add(ev.propertyId);
+    }
+  }
+
+  let outreachWrongPhoneNumbers = 0;
+  let outreachPhoneDoesNotWork = 0;
+  for (const ev of phoneStatusEvents) {
+    if (!isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) continue;
+    if (ev.status === 'Wrong Phone Number') {
+      outreachWrongPhoneNumbers += 1;
+    } else if (ev.status === 'Phone Number Does Not Work') {
+      outreachPhoneDoesNotWork += 1;
+    }
+  }
+
+  let outreachOwnerInterested = 0;
+  for (const ev of ownerInterestedEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachOwnerInterested += 1;
+    }
+  }
+
+  let outreachOwnerNotInterested = 0;
+  for (const ev of ownerNotInterestedEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachOwnerNotInterested += 1;
+    }
+  }
+
+  let outreachDncCount = 0;
+  for (const ev of dncEvents) {
+    if (isWithinHalfOpenRange(ev.date, offMarketOutreachRange.start, offMarketOutreachRange.end)) {
+      outreachDncCount += 1;
+    }
+  }
+
+  const offMarketOutreach = {
+    timeframe: offMarketOutreachTf,
+    textMessagesSent: outreachTextsSent,
+    phoneCallsMade: outreachPhoneCallsMade,
+    liveConversations: outreachLiveConversations,
+    wrongPhoneNumbers: outreachWrongPhoneNumbers,
+    phoneNumberDoesNotWork: outreachPhoneDoesNotWork,
+    ownerNotInterested: outreachOwnerNotInterested,
+    ownerInterested: outreachOwnerInterested,
+    dncCount: outreachDncCount,
+    uniquePropertiesTexted: uniqueOutreachTextProps.size,
+    uniquePropertiesCalled: uniqueOutreachCallProps.size,
+    uniquePropertiesConversed: uniqueOutreachConvoProps.size,
+    totals: {
+      wrongPhoneNumbers: phoneStatusSummary.wrongNumberCount,
+      phoneNumberDoesNotWork: phoneStatusSummary.doesNotWorkCount,
+      ownerNotInterested: phoneStatusSummary.ownerNotInterestedCount,
+      ownerInterested: phoneStatusSummary.ownerInterestedCount,
+      dncCount: phoneStatusSummary.dncPropertiesCount,
+    },
+  };
 
   const offMarketTrackingSummary = {
     textMessages: {
@@ -1238,15 +1619,17 @@ export function computeAcquisitionDashboardMetrics({
       byUser: ownerTextsSentByUser,
     },
     phoneCalls: {
-      eventCount: ownerConversationsCount,
+      eventCount: phoneCallsInOwnerConvosRange,
       uniquePropertiesCount: uniqueOwnerCallProps.size,
+      totalAllTimeCount: ownerPhoneCallEvents.length,
     },
     liveConversations: {
-      eventCount: ownerLiveConversationsCount,
+      eventCount: ownerConversationsCount,
       uniquePropertiesCount: uniqueOwnerLiveConvoProps.size,
       totalAllTimeCount: ownerLiveConvoEvents.length,
     },
     phoneNumberStatus: phoneStatusSummary,
+    outreach: offMarketOutreach,
   };
 
   const timeframeMetrics = {
@@ -1263,6 +1646,7 @@ export function computeAcquisitionDashboardMetrics({
     totalOwnerTextsSent,
     ownerTextsSentByUser,
     ownerConversationsCount,
+    offMarketOutreach,
   };
 
   // 3. 14-Day Chart Series (Eastern Time calendar days, stage-accurate event timestamps)
@@ -1404,12 +1788,14 @@ export function computeAcquisitionDashboardMetrics({
       agentConversations: { start: agentConvosRange.startIso, end: agentConvosRange.endIso, timeframe: agentConvosTf, startInclusive: true, endExclusive: true },
       ownerTextsSent: { start: totalOwnerTextsRange.startIso, end: totalOwnerTextsRange.endIso, timeframe: totalOwnerTextsTf, startInclusive: true, endExclusive: true },
       ownerConversations: { start: ownerConvosRange.startIso, end: ownerConvosRange.endIso, timeframe: ownerConvosTf, startInclusive: true, endExclusive: true },
+      offMarketOutreach: { start: offMarketOutreachRange.startIso, end: offMarketOutreachRange.endIso, timeframe: offMarketOutreachTf, startInclusive: true, endExclusive: true },
     },
     metricBreakdowns: {
       loisSent: { eventCount: totalLoisSent, uniqueDealsCount: uniqueLoiDeals.size },
       ownerTextsSent: { eventCount: totalOwnerTextsSent, uniquePropertiesCount: uniqueOwnerTextProps.size },
-      ownerConversations: { eventCount: ownerConversationsCount, uniquePropertiesCount: uniqueOwnerCallProps.size },
-      ownerLiveConversations: { eventCount: ownerLiveConversationsCount, uniquePropertiesCount: uniqueOwnerLiveConvoProps.size, totalAllTimeCount: ownerLiveConvoEvents.length },
+      ownerConversations: { eventCount: ownerConversationsCount, uniquePropertiesCount: uniqueOwnerLiveConvoProps.size, totalAllTimeCount: ownerLiveConvoEvents.length },
+      ownerPhoneCalls: { eventCount: phoneCallsInOwnerConvosRange, uniquePropertiesCount: uniqueOwnerCallProps.size, totalAllTimeCount: ownerPhoneCallEvents.length },
+      offMarketOutreach,
       offMarketPhoneStatus: phoneStatusSummary,
     },
     metricDefinitions: buildMetricDefinitions(),

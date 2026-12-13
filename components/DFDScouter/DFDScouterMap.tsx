@@ -4,6 +4,8 @@ import { GOOGLE_MAPS_API_KEY } from '../../constants';
 import { PageNavBar } from '../Shared/PageNavBar';
 import { Deal, OffMarketProperty } from '../../types';
 import { supabase } from '../../services/api';
+import { activityLogService } from '../../services/activityLogService';
+import { useAppStore } from '../../store/useAppStore';
 import { formatCurrency } from '../../services/utils';
 import { OffMarketPropertyModal } from './OffMarketPropertyModal';
 import { ImportOffMarketPropertiesModal } from './ImportOffMarketPropertiesModal';
@@ -189,6 +191,7 @@ interface DFDScouterMapProps {
 }
 
 export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) => {
+    const currentUser = useAppStore((s) => s.currentUser);
     const [search, setSearch] = useState('');
     const [triggerSearch, setTriggerSearch] = useState<string | null>(null);
     const [locateRequest, setLocateRequest] = useState<{ address: string; id: number } | null>(null);
@@ -901,6 +904,23 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             if (saved) {
                 setOffMarketProperties((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
             }
+            const displayAddr = (saved?.['Address'] || target?.['Address'] || `Property #${id}`).trim();
+            const actor = currentUser || ({ id: 'web-operator', name: 'DealDesk User' } as any);
+            await activityLogService.logActivity(
+                actor,
+                'OWNER_INTEREST_STATUS',
+                'OFF_MARKET_PROPERTY',
+                String(id),
+                `Marked Owner Interested on ${displayAddr}`,
+                {
+                    propertyId: id,
+                    status: 'Owner Interested',
+                    ownerInterested: true,
+                    ownerNotInterested: false,
+                    decidedAt: new Date().toISOString(),
+                },
+                displayAddr
+            );
             setSelectedProperty((prev) => (prev && prev.id === id ? null : prev));
             setConfirmDeleteId((prev) => (prev === id ? null : prev));
             setOpenMoveMenuId((prev) => (prev === id ? null : prev));
@@ -951,6 +971,23 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             if (saved) {
                 setOffMarketProperties((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
             }
+            const displayAddr = (saved?.['Address'] || target?.['Address'] || `Property #${id}`).trim();
+            const actor = currentUser || ({ id: 'web-operator', name: 'DealDesk User' } as any);
+            await activityLogService.logActivity(
+                actor,
+                'OWNER_INTEREST_STATUS',
+                'OFF_MARKET_PROPERTY',
+                String(id),
+                `Marked Owner Not Interested on ${displayAddr}`,
+                {
+                    propertyId: id,
+                    status: 'Owner Not Interested',
+                    ownerInterested: false,
+                    ownerNotInterested: true,
+                    decidedAt: new Date().toISOString(),
+                },
+                displayAddr
+            );
             setSelectedProperty((prev) => (prev && prev.id === id ? null : prev));
             setConfirmDeleteId((prev) => (prev === id ? null : prev));
             setOpenMoveMenuId((prev) => (prev === id ? null : prev));
@@ -994,6 +1031,25 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     : null);
             if (saved) {
                 setOffMarketProperties((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+            }
+            if (isFlagTrue(target?.['Owner Interested']) || isFlagTrue(target?.['Owner Not Interested'])) {
+                const displayAddr = (saved?.['Address'] || target?.['Address'] || `Property #${id}`).trim();
+                const actor = currentUser || ({ id: 'web-operator', name: 'DealDesk User' } as any);
+                await activityLogService.logActivity(
+                    actor,
+                    'OWNER_INTEREST_STATUS',
+                    'OFF_MARKET_PROPERTY',
+                    String(id),
+                    `Cleared owner interest status on ${displayAddr}`,
+                    {
+                        propertyId: id,
+                        status: 'Cleared',
+                        ownerInterested: false,
+                        ownerNotInterested: false,
+                        decidedAt: new Date().toISOString(),
+                    },
+                    displayAddr
+                );
             }
             setSelectedProperty((prev) => (prev && prev.id === id ? null : prev));
             setConfirmDeleteId((prev) => (prev === id ? null : prev));
@@ -1203,6 +1259,38 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             const saved = (data as OffMarketProperty) || { ...existing, ...statusFlags };
             setOffMarketProperties((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
             setSelectedProperty((prev) => (prev && prev.id === saved.id ? saved : prev));
+            if (
+                target === 'owner-interested' ||
+                target === 'owner-not-interested' ||
+                isFlagTrue(existing['Owner Interested']) ||
+                isFlagTrue(existing['Owner Not Interested'])
+            ) {
+                const displayAddr = (saved?.['Address'] || rawFormatted || `Property #${saved.id}`).trim();
+                const actor = currentUser || ({ id: 'web-operator', name: 'DealDesk User' } as any);
+                const statusLabel =
+                    target === 'owner-interested'
+                        ? 'Owner Interested'
+                        : target === 'owner-not-interested'
+                          ? 'Owner Not Interested'
+                          : 'Cleared';
+                await activityLogService.logActivity(
+                    actor,
+                    'OWNER_INTEREST_STATUS',
+                    'OFF_MARKET_PROPERTY',
+                    String(saved.id),
+                    statusLabel === 'Cleared'
+                        ? `Cleared owner interest status on ${displayAddr}`
+                        : `Marked ${statusLabel} on ${displayAddr}`,
+                    {
+                        propertyId: saved.id,
+                        status: statusLabel,
+                        ownerInterested: target === 'owner-interested',
+                        ownerNotInterested: target === 'owner-not-interested',
+                        decidedAt: new Date().toISOString(),
+                    },
+                    displayAddr
+                );
+            }
             return { action: 'updated', property: saved };
         }
 
@@ -1228,6 +1316,26 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
         const saved = data as OffMarketProperty;
         if (saved) {
             setOffMarketProperties((prev) => [saved, ...prev]);
+            if (target === 'owner-interested' || target === 'owner-not-interested') {
+                const displayAddr = (saved['Address'] || rawFormatted || `Property #${saved.id}`).trim();
+                const actor = currentUser || ({ id: 'web-operator', name: 'DealDesk User' } as any);
+                const statusLabel = target === 'owner-interested' ? 'Owner Interested' : 'Owner Not Interested';
+                await activityLogService.logActivity(
+                    actor,
+                    'OWNER_INTEREST_STATUS',
+                    'OFF_MARKET_PROPERTY',
+                    String(saved.id),
+                    `Marked ${statusLabel} on ${displayAddr}`,
+                    {
+                        propertyId: saved.id,
+                        status: statusLabel,
+                        ownerInterested: target === 'owner-interested',
+                        ownerNotInterested: target === 'owner-not-interested',
+                        decidedAt: new Date().toISOString(),
+                    },
+                    displayAddr
+                );
+            }
         }
         return { action: 'created', property: saved };
     };

@@ -117,6 +117,8 @@ export default async function handler(req: any, res: any) {
       ...(merged.lois_timeframe !== undefined ? { lois_timeframe: merged.lois_timeframe } : {}),
       ...(merged.agent_texts_timeframe !== undefined ? { agent_texts_timeframe: merged.agent_texts_timeframe } : {}),
       ...(merged.owner_texts_timeframe !== undefined ? { owner_texts_timeframe: merged.owner_texts_timeframe } : {}),
+      ...(merged.owner_conversations_timeframe !== undefined ? { owner_conversations_timeframe: merged.owner_conversations_timeframe } : {}),
+      ...(merged.off_market_outreach_timeframe !== undefined ? { off_market_outreach_timeframe: merged.off_market_outreach_timeframe } : {}),
       ...(parseNum(merged.recent_deals_limit) !== undefined ? { recent_deals_limit: parseNum(merged.recent_deals_limit) } : {}),
       ...(parseNum(merged.upcoming_tasks_limit) !== undefined ? { upcoming_tasks_limit: parseNum(merged.upcoming_tasks_limit) } : {}),
       ...(parseNum(merged.activity_limit) !== undefined ? { activity_limit: parseNum(merged.activity_limit) } : {}),

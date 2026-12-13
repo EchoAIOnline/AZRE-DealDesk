@@ -15463,6 +15463,24 @@
             "year"
           ]
         },
+        "owner_conversations_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "off_market_outreach_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
         "recent_deals_limit": {
           "default": 10,
           "type": "integer",
@@ -15631,6 +15649,24 @@
           ]
         },
         "owner_texts_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "owner_conversations_timeframe": {
+          "type": "string",
+          "enum": [
+            "today",
+            "week",
+            "month",
+            "year"
+          ]
+        },
+        "off_market_outreach_timeframe": {
           "type": "string",
           "enum": [
             "today",

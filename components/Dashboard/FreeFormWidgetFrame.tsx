@@ -11,6 +11,11 @@ interface FreeFormWidgetFrameProps {
   minHeight: number;
   scaleX?: number;
   isEditMode: boolean;
+  isSelected?: boolean;
+  isDraggingGroup?: boolean;
+  isPrimaryDragging?: boolean;
+  selectedCount?: number;
+  onStartDrag?: (id: string, e: React.PointerEvent<HTMLDivElement>) => void;
   onChange: (id: string, patch: Partial<DashboardWidgetItem>) => void;
   onBringToFront: (id: string) => void;
   onRemove: (id: string) => void;
@@ -24,6 +29,11 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
   minHeight,
   scaleX = 1,
   isEditMode,
+  isSelected = false,
+  isDraggingGroup = false,
+  isPrimaryDragging = false,
+  selectedCount = 0,
+  onStartDrag,
   onChange,
   onBringToFront,
   onRemove,
@@ -33,6 +43,10 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isEditMode || e.button !== 0) return;
+    if (onStartDrag) {
+      onStartDrag(item.id, e);
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
 
@@ -139,9 +153,13 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
 
   const renderedX = item.x * scaleX;
   const renderedWidth = item.width * scaleX;
+  const isActivelyInteracting = Boolean(activeInteraction) || isDraggingGroup;
+  const showDimensionPill = Boolean(activeInteraction) || isPrimaryDragging;
 
   return (
     <div
+      data-widget-frame="true"
+      data-widget-id={item.id}
       style={{
         position: 'absolute',
         left: `${renderedX}px`,
@@ -153,9 +171,11 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
       className={
         isEditMode
           ? `group rounded-2xl select-none ${
-              activeInteraction
-                ? 'ring-2 ring-blue-500 shadow-2xl shadow-blue-500/20'
-                : 'ring-2 ring-dashed ring-blue-500/50 hover:ring-solid hover:ring-blue-500'
+              isActivelyInteracting
+                ? 'ring-2 ring-blue-500 shadow-2xl shadow-blue-500/25'
+                : isSelected
+                  ? 'ring-2 ring-blue-500 shadow-xl shadow-blue-500/20'
+                  : 'ring-2 ring-dashed ring-blue-500/50 hover:ring-solid hover:ring-blue-500'
             }`
           : ''
       }
@@ -169,14 +189,26 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
           {/* Full-card drag surface so the widget can be dragged freely to any pixel */}
           <div
             onPointerDown={startDrag}
-            title="Drag anywhere to reposition"
-            className="absolute inset-0 z-20 rounded-2xl cursor-grab active:cursor-grabbing bg-blue-500/[0.03] hover:bg-blue-500/[0.06] transition-colors"
+            title={
+              isSelected && selectedCount > 1
+                ? `Drag to move ${selectedCount} selected widgets together`
+                : 'Drag anywhere to reposition (Shift+click to multi-select)'
+            }
+            className={`absolute inset-0 z-20 rounded-2xl cursor-grab active:cursor-grabbing transition-colors ${
+              isSelected
+                ? 'bg-blue-500/[0.11] hover:bg-blue-500/[0.15]'
+                : 'bg-blue-500/[0.03] hover:bg-blue-500/[0.06]'
+            }`}
           />
 
           {/* Top Edit Chrome: Label & Remove Button */}
           <div className="absolute top-2 left-2 right-2 z-30 flex items-center justify-between pointer-events-none">
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gray-900/85 text-white text-[11px] font-medium shadow-sm backdrop-blur-sm">
-              <GripVertical size={12} className="text-blue-400" />
+            <div
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-white text-[11px] font-medium shadow-sm backdrop-blur-sm ${
+                isSelected ? 'bg-blue-600/95' : 'bg-gray-900/85'
+              }`}
+            >
+              <GripVertical size={12} className={isSelected ? 'text-blue-100' : 'text-blue-400'} />
               <span className="truncate max-w-[160px]">{title}</span>
             </div>
 
@@ -195,9 +227,11 @@ export const FreeFormWidgetFrame: React.FC<FreeFormWidgetFrameProps> = ({
           </div>
 
           {/* Live Coordinates / Dimensions Pill during active drag or resize */}
-          {activeInteraction && (
+          {showDimensionPill && (
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-40 px-2.5 py-1 rounded-full bg-gray-950/90 text-blue-300 border border-blue-500/40 text-[11px] font-mono whitespace-nowrap shadow-lg pointer-events-none">
-              x:{Math.round(renderedX)} y:{item.y} · {Math.round(renderedWidth)}×{item.height}
+              {isPrimaryDragging && selectedCount > 1
+                ? `Moving ${selectedCount} widgets · x:${Math.round(renderedX)} y:${item.y}`
+                : `x:${Math.round(renderedX)} y:${item.y} · ${Math.round(renderedWidth)}×${item.height}`}
             </div>
           )}
 

@@ -503,6 +503,42 @@ export const WidgetPreviewPicture: React.FC<WidgetPreviewPictureProps> = ({
         </svg>
       );
 
+    case 'off-market-owner-outreach':
+      return (
+        <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
+          <rect x="10" y="10" width="120" height="64" rx="9" className="fill-white dark:fill-gray-800 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1.4" />
+          <rect x="17" y="16" width="44" height="4.5" rx="2.25" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="97" y="15" width="26" height="7" rx="3" fill="#0EA5E9" fillOpacity="0.18" stroke="#0EA5E9" strokeWidth="0.9" />
+          <rect x="101" y="17.5" width="14" height="2.2" rx="1.1" fill="#0EA5E9" />
+          {/* Top 4 metric tiles */}
+          <rect x="17" y="27" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="20.5" y="31" width="12" height="2.5" rx="1.25" fill="#0EA5E9" />
+          <rect x="20.5" y="37" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="44.5" y="27" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="48" y="31" width="12" height="2.5" rx="1.25" fill="#3B82F6" />
+          <rect x="48" y="37" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="72" y="27" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="75.5" y="31" width="12" height="2.5" rx="1.25" fill="#10B981" />
+          <rect x="75.5" y="37" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="99.5" y="27" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="103" y="31" width="12" height="2.5" rx="1.25" fill="#EF4444" />
+          <rect x="103" y="37" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          {/* Bottom 4 metric tiles */}
+          <rect x="17" y="49.5" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="20.5" y="53.5" width="12" height="2.5" rx="1.25" fill="#F97316" />
+          <rect x="20.5" y="59.5" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="44.5" y="49.5" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="48" y="53.5" width="12" height="2.5" rx="1.25" fill="#F59E0B" />
+          <rect x="48" y="59.5" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="72" y="49.5" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="75.5" y="53.5" width="12" height="2.5" rx="1.25" fill="#FB7185" />
+          <rect x="75.5" y="59.5" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+          <rect x="99.5" y="49.5" width="24" height="19" rx="4" className="fill-gray-50 dark:fill-gray-900 stroke-gray-200 dark:stroke-gray-700" strokeWidth="1" />
+          <rect x="103" y="53.5" width="12" height="2.5" rx="1.25" fill="#14B8A6" />
+          <rect x="103" y="59.5" width="10" height="5" rx="1.5" className="fill-gray-800 dark:fill-gray-100" />
+        </svg>
+      );
+
     default:
       return (
         <svg viewBox="0 0 140 84" className="w-full h-full max-w-[140px]" fill="none" aria-hidden="true">
