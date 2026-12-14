@@ -1161,6 +1161,26 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       normalizeComparableInput(property['New Construction Comparable 3']),
     ]);
   });
+  const [renovationSizeAdjustedARV, setRenovationSizeAdjustedARV] = useState<number | null>(() => {
+    if (
+      property['Renovation Size Adjusted ARV'] !== null &&
+      property['Renovation Size Adjusted ARV'] !== undefined
+    ) {
+      const parsed = Number(property['Renovation Size Adjusted ARV']);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  });
+  const [newConstructionSizeAdjustedARV, setNewConstructionSizeAdjustedARV] = useState<number | null>(() => {
+    if (
+      property['New Construction Size Adjusted ARV'] !== null &&
+      property['New Construction Size Adjusted ARV'] !== undefined
+    ) {
+      const parsed = Number(property['New Construction Size Adjusted ARV']);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  });
   const [renovationARVToggle, setRenovationARVToggle] = useState<boolean>(() => {
     const newFlag = property['New Construction ARV Toggle'] === true;
     return property['Renovation ARV Toggle'] !== null && property['Renovation ARV Toggle'] !== undefined
@@ -1366,6 +1386,20 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         property['New Construction ARV'] !== null && property['New Construction ARV'] !== undefined
           ? Number(property['New Construction ARV']) || 0
           : computeAverageArvFromComps(nextNewComps)
+      );
+      setRenovationSizeAdjustedARV(
+        property['Renovation Size Adjusted ARV'] !== null &&
+          property['Renovation Size Adjusted ARV'] !== undefined &&
+          Number.isFinite(Number(property['Renovation Size Adjusted ARV']))
+          ? Number(property['Renovation Size Adjusted ARV'])
+          : null
+      );
+      setNewConstructionSizeAdjustedARV(
+        property['New Construction Size Adjusted ARV'] !== null &&
+          property['New Construction Size Adjusted ARV'] !== undefined &&
+          Number.isFinite(Number(property['New Construction Size Adjusted ARV']))
+          ? Number(property['New Construction Size Adjusted ARV'])
+          : null
       );
       setRenovationARVToggle(nextRenoToggle);
       setNewConstructionARVToggle(nextNewToggle);
@@ -2397,7 +2431,13 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         section.id === 'valuation-comparables' &&
         ('valuation & comparables'.includes(q) ||
           'renovation arv'.includes(q) ||
+          'renovation comp based arv'.includes(q) ||
+          'renovation size-adjusted arv'.includes(q) ||
+          'renovation size adjusted arv'.includes(q) ||
           'new construction arv'.includes(q) ||
+          'new construction comp based arv'.includes(q) ||
+          'new construction size-adjusted arv'.includes(q) ||
+          'new construction size adjusted arv'.includes(q) ||
           'use renovation arv'.includes(q) ||
           'use new construction arv'.includes(q) ||
           'renovation comps'.includes(q) ||
@@ -2603,10 +2643,18 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       payload['Text Message Generator'] = textMessageText.trim() === '' ? null : textMessageText;
       payload['Renovation ARV'] =
         renovationARV !== null && Number.isFinite(renovationARV) ? Math.round(renovationARV) : null;
+      payload['Renovation Size Adjusted ARV'] =
+        renovationSizeAdjustedARV !== null && Number.isFinite(renovationSizeAdjustedARV)
+          ? Math.round(renovationSizeAdjustedARV)
+          : null;
       payload['Renovation ARV Toggle'] = renovationARVToggle;
       payload['New Construction ARV'] =
         newConstructionARV !== null && Number.isFinite(newConstructionARV)
           ? Math.round(newConstructionARV)
+          : null;
+      payload['New Construction Size Adjusted ARV'] =
+        newConstructionSizeAdjustedARV !== null && Number.isFinite(newConstructionSizeAdjustedARV)
+          ? Math.round(newConstructionSizeAdjustedARV)
           : null;
       payload['New Construction ARV Toggle'] = newConstructionARVToggle;
       payload['Renovation Comparable 1'] = serializeComparableForDb(renovationComps[0]);
@@ -3045,49 +3093,103 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
 
                     {/* Top ARV Summary Inputs */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
-                          Renovation ARV
-                        </label>
-                        <div className="relative">
-                          <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
-                            $
-                          </span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
-                            value={formatWholeNumberWithCommas(renovationARV)}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              setRenovationARV(raw === '' ? null : parseCurrencyInputNumber(raw));
-                              if (saveSuccess) setSaveSuccess(false);
-                            }}
-                            placeholder="0"
-                          />
+                      <div className="space-y-4">
+                        <div>
+                          <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                            Renovation Comp Based ARV
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
+                              value={formatWholeNumberWithCommas(renovationARV)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setRenovationARV(raw === '' ? null : parseCurrencyInputNumber(raw));
+                                if (saveSuccess) setSaveSuccess(false);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                            Renovation Size-Adjusted ARV
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-4 text-gray-400 dark:text-gray-500 text-xl font-bold">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-gray-900 dark:text-white placeholder-gray-900/70 dark:placeholder-white/80 text-2xl font-bold focus:border-blue-500 outline-none transition-colors"
+                              value={formatWholeNumberWithCommas(renovationSizeAdjustedARV)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setRenovationSizeAdjustedARV(
+                                  raw === '' ? null : parseCurrencyInputNumber(raw)
+                                );
+                                if (saveSuccess) setSaveSuccess(false);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
                         </div>
                       </div>
 
-                      <div>
-                        <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
-                          New Construction ARV
-                        </label>
-                        <div className="relative">
-                          <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
-                            $
-                          </span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
-                            value={formatWholeNumberWithCommas(newConstructionARV)}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              setNewConstructionARV(raw === '' ? null : parseCurrencyInputNumber(raw));
-                              if (saveSuccess) setSaveSuccess(false);
-                            }}
-                            placeholder="0"
-                          />
+                      <div className="space-y-4">
+                        <div>
+                          <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                            New Construction Comp Based ARV
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-4 text-emerald-600 dark:text-emerald-500 text-xl font-bold">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-emerald-600 dark:text-emerald-400 placeholder-emerald-600/70 dark:placeholder-emerald-400/70 text-2xl font-bold focus:border-emerald-500 outline-none transition-colors"
+                              value={formatWholeNumberWithCommas(newConstructionARV)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setNewConstructionARV(raw === '' ? null : parseCurrencyInputNumber(raw));
+                                if (saveSuccess) setSaveSuccess(false);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-xs text-gray-500 dark:text-gray-400 block mb-1 font-bold">
+                            New Construction Size-Adjusted ARV
+                          </label>
+                          <div className="relative">
+                            <span className="absolute left-4 top-4 text-gray-400 dark:text-gray-500 text-xl font-bold">
+                              $
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="w-full bg-white dark:bg-gray-800/90 border border-gray-300 dark:border-gray-700 rounded-lg p-4 pl-10 text-gray-900 dark:text-white placeholder-gray-900/70 dark:placeholder-white/80 text-2xl font-bold focus:border-blue-500 outline-none transition-colors"
+                              value={formatWholeNumberWithCommas(newConstructionSizeAdjustedARV)}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setNewConstructionSizeAdjustedARV(
+                                  raw === '' ? null : parseCurrencyInputNumber(raw)
+                                );
+                                if (saveSuccess) setSaveSuccess(false);
+                              }}
+                              placeholder="0"
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>

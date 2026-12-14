@@ -586,8 +586,10 @@ export interface OffMarketProperty {
   'Quick Note Options'?: QuickNoteOption[] | Record<string, any> | null;
   'Quick Notes Options'?: QuickNoteOption[] | Record<string, any> | null;
   'Renovation ARV'?: number | null;
+  'Renovation Size Adjusted ARV'?: number | null;
   'Renovation ARV Toggle'?: boolean | null;
   'New Construction ARV'?: number | null;
+  'New Construction Size Adjusted ARV'?: number | null;
   'New Construction ARV Toggle'?: boolean | null;
   'Renovation Comparable 1'?: Comparable | null;
   'Renovation Comparable 2'?: Comparable | null;
