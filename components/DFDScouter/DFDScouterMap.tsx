@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { APIProvider, Map, AdvancedMarker, Pin, InfoWindow, useMap, useMapsLibrary, ControlPosition, MapControl, useAdvancedMarkerRef } from '@vis.gl/react-google-maps';
 import { GOOGLE_MAPS_API_KEY } from '../../constants';
 import { PageNavBar } from '../Shared/PageNavBar';
-import { Deal, OffMarketProperty } from '../../types';
+import { Deal, OffMarketProperty, QuickNoteOption } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
 import { formatCurrency } from '../../services/utils';
-import { OffMarketPropertyModal } from './OffMarketPropertyModal';
+import { OffMarketPropertyModal, normalizeTextMessageTrackerLogs, normalizePhoneCallTrackerLogs, isPhoneStatusCallTrackerEntry } from './OffMarketPropertyModal';
 import { ImportOffMarketPropertiesModal } from './ImportOffMarketPropertiesModal';
 import {
     OffMarketPropertiesListModal,
@@ -20,6 +20,13 @@ import {
     loadLocalTextTemplates,
     saveLocalTextTemplates,
 } from './TextMessageTemplateModal';
+import {
+    extractSharedQuickNoteOptions,
+    getRawQuickNoteOptionsFromProperty,
+    loadLocalQuickNoteOptions,
+    resolveQuickNoteColumn,
+    saveLocalQuickNoteOptions,
+} from './QuickNotesModal';
 import {
     Layout,
     Locate,
@@ -217,6 +224,10 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
         | 'sms_sent_first'
         | 'sms_sent_last'
         | 'phone_and_sms_first'
+        | 'called_first'
+        | 'called_last'
+        | 'phone_sms_and_called_first'
+        | 'phone_sms_and_called_last'
         | 'land_first'
         | 'land_last'
     >('default');
@@ -244,6 +255,33 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
     const [textTemplates, setTextTemplates] = useState<TextMessageTemplatesConfig>(
         () => loadLocalTextTemplates() || DEFAULT_TEXT_MESSAGE_TEMPLATES
     );
+    const [quickNoteOptions, setQuickNoteOptions] = useState<QuickNoteOption[]>(
+        () => loadLocalQuickNoteOptions() || []
+    );
+
+    const listScrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const lastUserScrollTopRef = useRef<number>(0);
+    const modalSessionScrollTopRef = useRef<number | null>(null);
+    const isRestoringScrollRef = useRef<boolean>(false);
+    const selectedPropertyRef = useRef<OffMarketProperty | null>(selectedProperty);
+    selectedPropertyRef.current = selectedProperty;
+    const prevFilterKeyRef = useRef<string>(`${propertyTab}::${sortBy}::${listSearch}`);
+
+    const openPropertyRecord = useCallback((prop: OffMarketProperty) => {
+        if (modalSessionScrollTopRef.current === null && listScrollContainerRef.current) {
+            const currentTop = listScrollContainerRef.current.scrollTop;
+            modalSessionScrollTopRef.current = currentTop;
+            lastUserScrollTopRef.current = currentTop;
+        }
+        setSelectedProperty(prop);
+    }, []);
+
+    const handleListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+        if (isRestoringScrollRef.current || selectedPropertyRef.current !== null || modalSessionScrollTopRef.current !== null) {
+            return;
+        }
+        lastUserScrollTopRef.current = e.currentTarget.scrollTop;
+    }, []);
 
     const fetchOffMarketProperties = useCallback(async () => {
         setIsLoadingProperties(true);
@@ -292,6 +330,19 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             }
 
             setOffMarketProperties(allRows);
+            const hasQuickNoteColumnInDb = allRows.some(
+                (p) =>
+                    Object.prototype.hasOwnProperty.call(p, 'Quick Note Options') ||
+                    Object.prototype.hasOwnProperty.call(p, 'Quick Notes Options')
+            );
+            const sharedQuickNotes = extractSharedQuickNoteOptions(allRows);
+            if (sharedQuickNotes !== null) {
+                setQuickNoteOptions(sharedQuickNotes);
+                saveLocalQuickNoteOptions(sharedQuickNotes);
+            } else if (hasQuickNoteColumnInDb) {
+                setQuickNoteOptions([]);
+                saveLocalQuickNoteOptions([]);
+            }
         } catch (err: any) {
             console.error('Failed to fetch OffMarketProperties:', err);
             setPropertiesError(err?.message || 'Unable to load Off-Market Properties.');
@@ -552,12 +603,19 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
 
             const hasTrackerEntries = (val: unknown): boolean => {
                 if (Array.isArray(val)) return val.length > 0;
+                if (val && typeof val === 'object' && Array.isArray((val as any).entries)) {
+                    return (val as any).entries.length > 0;
+                }
                 if (typeof val === 'string') {
                     const trimmed = val.trim();
-                    if (!trimmed || trimmed === '[]' || trimmed === 'null') return false;
+                    if (!trimmed || trimmed === '[]' || trimmed === '{}' || trimmed === 'null') return false;
                     try {
                         const parsed = JSON.parse(trimmed);
-                        return Array.isArray(parsed) ? parsed.length > 0 : Boolean(parsed);
+                        if (Array.isArray(parsed)) return parsed.length > 0;
+                        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.entries)) {
+                            return parsed.entries.length > 0;
+                        }
+                        return Boolean(parsed);
                     } catch {
                         return true;
                     }
@@ -566,16 +624,25 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             };
 
             const hasAnyTextSent = (p: OffMarketProperty) =>
-                isFlagTrue(p['Text Message 1 Sent']) ||
-                isFlagTrue(p['Text Message 2 Sent']) ||
-                isFlagTrue(p['Text Message 3 Sent']) ||
-                hasTrackerEntries(p['Text Message Tracker']);
+                normalizeTextMessageTrackerLogs(p['Text Message Tracker'], p).length > 0;
+
+            const hasAnyCalled = (p: OffMarketProperty) =>
+                normalizePhoneCallTrackerLogs(p['Phone Call Tracker'], p).some(
+                    (entry) => !isPhoneStatusCallTrackerEntry(entry)
+                );
 
             if (sortBy === 'sms_sent_first' || sortBy === 'sms_sent_last') {
                 const aSent = hasAnyTextSent(a);
                 const bSent = hasAnyTextSent(b);
                 if (aSent === bSent) return 0;
                 return sortBy === 'sms_sent_first' ? (aSent ? -1 : 1) : (aSent ? 1 : -1);
+            }
+
+            if (sortBy === 'called_first' || sortBy === 'called_last') {
+                const aCalled = hasAnyCalled(a);
+                const bCalled = hasAnyCalled(b);
+                if (aCalled === bCalled) return 0;
+                return sortBy === 'called_first' ? (aCalled ? -1 : 1) : (aCalled ? 1 : -1);
             }
 
             if (sortBy === 'phone_and_sms_first') {
@@ -588,6 +655,16 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     return 0;
                 };
                 return getScore(b) - getScore(a);
+            }
+
+            if (sortBy === 'phone_sms_and_called_first' || sortBy === 'phone_sms_and_called_last') {
+                const getScore = (p: OffMarketProperty) =>
+                    (hasPhone(p) ? 4 : 0) +
+                    (hasAnyTextSent(p) ? 2 : 0) +
+                    (hasAnyCalled(p) ? 1 : 0);
+                return sortBy === 'phone_sms_and_called_first'
+                    ? getScore(b) - getScore(a)
+                    : getScore(a) - getScore(b);
             }
 
             if (sortBy === 'land_first' || sortBy === 'land_last') {
@@ -634,6 +711,49 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
         if (!selectedProperty) return -1;
         return filteredProperties.findIndex((p) => p.id === selectedProperty.id);
     }, [filteredProperties, selectedProperty]);
+
+    useLayoutEffect(() => {
+        const filterKey = `${propertyTab}::${sortBy}::${listSearch}`;
+        if (prevFilterKeyRef.current !== filterKey) {
+            prevFilterKeyRef.current = filterKey;
+            modalSessionScrollTopRef.current = null;
+            lastUserScrollTopRef.current = 0;
+            return;
+        }
+
+        const container = listScrollContainerRef.current;
+        if (!container || isLoadingProperties) return;
+
+        const targetTop =
+            modalSessionScrollTopRef.current !== null
+                ? modalSessionScrollTopRef.current
+                : lastUserScrollTopRef.current;
+
+        if (targetTop <= 0 && modalSessionScrollTopRef.current === null) {
+            return;
+        }
+
+        isRestoringScrollRef.current = true;
+        if (Math.abs(container.scrollTop - targetTop) > 1) {
+            container.scrollTop = targetTop;
+        }
+
+        const rafId = window.requestAnimationFrame(() => {
+            const el = listScrollContainerRef.current;
+            if (el) {
+                if (Math.abs(el.scrollTop - targetTop) > 1) {
+                    el.scrollTop = targetTop;
+                }
+                lastUserScrollTopRef.current = el.scrollTop;
+            }
+            if (!selectedPropertyRef.current) {
+                modalSessionScrollTopRef.current = null;
+            }
+            isRestoringScrollRef.current = false;
+        });
+
+        return () => window.cancelAnimationFrame(rafId);
+    }, [filteredProperties, selectedProperty, isLoadingProperties, propertyTab, sortBy, listSearch]);
 
     const handleSaveTextMessageTemplates = useCallback(
         async (updatedTemplates: TextMessageTemplatesConfig) => {
@@ -703,6 +823,90 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
             saveLocalTextTemplates(updatedTemplates);
         },
         [textTemplatesRowId]
+    );
+
+    const handleSaveQuickNoteOptions = useCallback(
+        async (updatedOptions: QuickNoteOption[], targetProperty: OffMarketProperty) => {
+            const dbValue = updatedOptions.length > 0 ? updatedOptions : null;
+            const primaryCol = resolveQuickNoteColumn(targetProperty as Record<string, any>);
+            const fallbackCol =
+                primaryCol === 'Quick Note Options' ? 'Quick Notes Options' : 'Quick Note Options';
+
+            const rowsToSyncIds = new Set<number>();
+            if (targetProperty.id && targetProperty.id > 0) {
+                rowsToSyncIds.add(targetProperty.id);
+            }
+            for (const p of offMarketProperties) {
+                if (p.id && p.id > 0 && getRawQuickNoteOptionsFromProperty(p) !== null) {
+                    rowsToSyncIds.add(p.id);
+                }
+            }
+            if (rowsToSyncIds.size === 0) {
+                const fallbackRow = offMarketProperties.find((p) => p.id && p.id > 0);
+                if (fallbackRow) {
+                    rowsToSyncIds.add(fallbackRow.id);
+                }
+            }
+
+            const targetIds = Array.from(rowsToSyncIds);
+            if (targetIds.length > 0) {
+                let usedCol = primaryCol;
+                let { data, error } = await supabase
+                    .from('OffMarketProperties')
+                    .update({ [primaryCol]: dbValue })
+                    .in('id', targetIds)
+                    .select();
+
+                if (
+                    error &&
+                    /column|schema cache/i.test(error.message || '') &&
+                    error.message.includes(primaryCol)
+                ) {
+                    usedCol = fallbackCol;
+                    const retry = await supabase
+                        .from('OffMarketProperties')
+                        .update({ [fallbackCol]: dbValue })
+                        .in('id', targetIds)
+                        .select();
+                    data = retry.data;
+                    error = retry.error;
+                }
+
+                if (error) {
+                    throw new Error(error.message || 'Failed to save Quick Note Options in Supabase.');
+                }
+
+                const updatedRows = (data as OffMarketProperty[]) || [];
+                const updatedById: Record<number, OffMarketProperty> = {};
+                for (const row of updatedRows) {
+                    updatedById[row.id] = row;
+                }
+
+                setOffMarketProperties((prev) =>
+                    prev.map((p) => {
+                        const returned = updatedById[p.id];
+                        if (returned) return returned;
+                        if (rowsToSyncIds.has(p.id)) {
+                            return { ...p, [usedCol]: dbValue };
+                        }
+                        return p;
+                    })
+                );
+                setSelectedProperty((prev) => {
+                    if (!prev) return prev;
+                    const returned = updatedById[prev.id];
+                    if (returned) return returned;
+                    if (rowsToSyncIds.has(prev.id)) {
+                        return { ...prev, [usedCol]: dbValue };
+                    }
+                    return prev;
+                });
+            }
+
+            setQuickNoteOptions(updatedOptions);
+            saveLocalQuickNoteOptions(updatedOptions);
+        },
+        [offMarketProperties]
     );
 
     const handleSaveProperty = async (updated: OffMarketProperty) => {
@@ -1520,8 +1724,12 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                 <option value="phone_included_first">Phone Number Included First</option>
                                 <option value="phone_included_last">Phone Number Included Last</option>
                                 <option value="phone_and_sms_first">Phone Number Included + SMS Sent First</option>
+                                <option value="phone_sms_and_called_first">Phone Number + SMS Sent + Called First</option>
+                                <option value="phone_sms_and_called_last">Phone Number + SMS Sent + Called Last</option>
                                 <option value="sms_sent_first">SMS Sent First</option>
                                 <option value="sms_sent_last">SMS Sent Last</option>
+                                <option value="called_first">Called First</option>
+                                <option value="called_last">Called Last</option>
                                 <option value="land_first">Land First</option>
                                 <option value="land_last">Land Last</option>
                             </select>
@@ -1529,7 +1737,11 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     </div>
 
                     {/* Scrollable Property List Body */}
-                    <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+                    <div
+                        ref={listScrollContainerRef}
+                        onScroll={handleListScroll}
+                        className="flex-1 overflow-y-auto p-3 space-y-2.5 [overflow-anchor:none]"
+                    >
                         {isLoadingProperties ? (
                             <div className="flex flex-col items-center justify-center py-14 text-gray-500 dark:text-gray-400 gap-2">
                                 <Loader2 size={22} className="animate-spin text-blue-500" />
@@ -1612,7 +1824,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                 return (
                                     <div
                                         key={prop.id}
-                                        onClick={() => setSelectedProperty(prop)}
+                                        onClick={() => openPropertyRecord(prop)}
                                         className="interactive-card cursor-pointer rounded-xl bg-white dark:bg-[#172235] border border-gray-200 dark:border-gray-700/80 p-3 flex flex-col gap-2 transition-all"
                                     >
                                         <div className="flex items-start justify-between gap-2">
@@ -1886,18 +2098,13 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
 
                                         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100 dark:border-gray-800/80">
                                             {(() => {
-                                                const hasTrackerLog = (val: unknown) =>
-                                                    Array.isArray(val) ? val.length > 0 : typeof val === 'string' && val.trim() !== '' && val.trim() !== '[]' && val.trim() !== 'null';
-                                                const hasAnySmsSent =
-                                                    prop['Text Message 1 Sent'] === true ||
-                                                    prop['Text Message 2 Sent'] === true ||
-                                                    prop['Text Message 3 Sent'] === true ||
-                                                    hasTrackerLog(prop['Text Message Tracker']);
-                                                const hasAnyCalled =
-                                                    isFlagTrue(prop['Called Owner Try 1']) ||
-                                                    isFlagTrue(prop['Called Owner Try 2']) ||
-                                                    isFlagTrue(prop['Called Owner Try 3']) ||
-                                                    hasTrackerLog(prop['Phone Call Tracker']);
+                                                const smsAttemptsCount = normalizeTextMessageTrackerLogs(prop['Text Message Tracker'], prop).length;
+                                                const callTrackerLogs = normalizePhoneCallTrackerLogs(prop['Phone Call Tracker'], prop);
+                                                const hasAnySmsSent = smsAttemptsCount > 0;
+                                                const hasAnyCalled = callTrackerLogs.some(
+                                                    (entry) => !isPhoneStatusCallTrackerEntry(entry)
+                                                );
+                                                const callAttemptsCount = hasAnyCalled ? callTrackerLogs.length : 0;
                                                 return ownerName || hasOwnerPhone || hasAnySmsSent || hasAnyCalled ? (
                                                 <div className="flex flex-col gap-1 min-w-0">
                                                     {ownerName && (
@@ -1919,18 +2126,20 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                                             {hasAnySmsSent && (
                                                                 <span
                                                                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/80 text-[9px] font-bold shrink-0"
-                                                                    title="Text Message Sent"
+                                                                    title={`${smsAttemptsCount} Text Message Attempt${smsAttemptsCount === 1 ? '' : 's'}`}
                                                                 >
                                                                     <MessageSquare size={9} />
+                                                                    <span className="tabular-nums">{smsAttemptsCount}</span>
                                                                     <span>SMS Sent</span>
                                                                 </span>
                                                             )}
                                                             {hasAnyCalled && (
                                                                 <span
                                                                     className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-transparent text-emerald-600 dark:text-emerald-400 border border-emerald-500 dark:border-emerald-500/80 text-[9px] font-bold shrink-0"
-                                                                    title="Called Owner"
+                                                                    title={`${callAttemptsCount} Called Attempt${callAttemptsCount === 1 ? '' : 's'}`}
                                                                 >
                                                                     <PhoneCall size={9} />
+                                                                    <span className="tabular-nums">{callAttemptsCount}</span>
                                                                     <span>Called</span>
                                                                 </span>
                                                             )}
@@ -1988,6 +2197,8 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     property={selectedProperty}
                     initialTemplates={textTemplates}
                     onSaveTemplates={handleSaveTextMessageTemplates}
+                    initialQuickNotes={quickNoteOptions}
+                    onSaveQuickNotes={handleSaveQuickNoteOptions}
                     onPropertyUpdated={(saved) => {
                         setOffMarketProperties((prev) =>
                             prev.map((p) => (p.id === saved.id ? saved : p))
@@ -2039,7 +2250,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     onCreateList={handleCreateCustomList}
                     onDeleteList={handleDeleteCustomList}
                     onUpdatePropertyLists={handleUpdatePropertyLists}
-                    onSelectProperty={(prop) => setSelectedProperty(prop)}
+                    onSelectProperty={(prop) => openPropertyRecord(prop)}
                     isOccluded={Boolean(selectedProperty || listTargetProperty)}
                     onClose={() => setIsListsModalOpen(false)}
                 />
@@ -2053,7 +2264,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     onCreateList={handleCreateCustomList}
                     onDeleteList={handleDeleteCustomList}
                     onUpdatePropertyLists={handleUpdatePropertyLists}
-                    onSelectProperty={(prop) => setSelectedProperty(prop)}
+                    onSelectProperty={(prop) => openPropertyRecord(prop)}
                     targetProperty={listTargetProperty}
                     onClearTargetProperty={() => {
                         setListTargetProperty(null);

@@ -1828,6 +1828,8 @@ export default function App() {
           newConstructionARVToggle: false,
           renovationEstimate: 0,
           newConstructionEstimate: 0,
+          renovationSizeAdjustedARV: null,
+          newConstructionSizeAdjustedARV: null,
           renovationComparable1: { address: '', saleDate: '', salePrice: 0 },
           renovationComparable2: { address: '', saleDate: '', salePrice: 0 },
           renovationComparable3: { address: '', saleDate: '', salePrice: 0 },

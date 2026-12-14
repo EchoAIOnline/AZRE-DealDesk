@@ -166,6 +166,8 @@ export interface Deal {
   newConstructionARV?: number;
   newConstructionEstimate?: number;
   renovationEstimate?: number;
+  renovationSizeAdjustedARV?: number | null;
+  newConstructionSizeAdjustedARV?: number | null;
   arvCalculationType?: 'renovation' | 'new_construction';
   motivationSignals?: string[];
   renovationComparable1?: Comparable;
@@ -581,6 +583,8 @@ export interface OffMarketProperty {
   'Phone Call Tracker'?: ConversationTrackerEntry[] | Record<string, any> | null;
   'Conversation Tracker'?: ConversationTrackerEntry[] | Record<string, any> | null;
   'Text Message Templates'?: Record<string, any> | string[] | null;
+  'Quick Note Options'?: QuickNoteOption[] | Record<string, any> | null;
+  'Quick Notes Options'?: QuickNoteOption[] | Record<string, any> | null;
   'Renovation ARV'?: number | null;
   'Renovation ARV Toggle'?: boolean | null;
   'New Construction ARV'?: number | null;
@@ -591,6 +595,14 @@ export interface OffMarketProperty {
   'New Construction Comparable 1'?: Comparable | null;
   'New Construction Comparable 2'?: Comparable | null;
   'New Construction Comparable 3'?: Comparable | null;
+}
+
+export interface QuickNoteOption {
+  id: string;
+  title: string;
+  note: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type DashboardWidgetType =

@@ -36,8 +36,10 @@ import {
   Phone,
   PhoneOff,
   Flag,
+  Plus,
+  Zap,
 } from 'lucide-react';
-import { Comparable, ConversationTrackerEntry, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry } from '../../types';
+import { Comparable, ConversationTrackerEntry, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry, QuickNoteOption } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
@@ -53,11 +55,21 @@ import {
   loadLocalTextTemplates,
   saveLocalTextTemplates,
 } from './TextMessageTemplateModal';
+import {
+  QuickNotesModal,
+  getRawQuickNoteOptionsFromProperty,
+  loadLocalQuickNoteOptions,
+  parseQuickNoteOptions,
+  resolveQuickNoteColumn,
+  saveLocalQuickNoteOptions,
+} from './QuickNotesModal';
 
 interface OffMarketPropertyModalProps {
   property: OffMarketProperty;
   initialTemplates?: TextMessageTemplatesConfig;
   onSaveTemplates?: (updatedTemplates: TextMessageTemplatesConfig) => Promise<void>;
+  initialQuickNotes?: QuickNoteOption[];
+  onSaveQuickNotes?: (updatedQuickNotes: QuickNoteOption[], targetProperty: OffMarketProperty) => Promise<void>;
   onPropertyUpdated?: (updated: OffMarketProperty) => void;
   onClose: () => void;
   onSave: (updated: OffMarketProperty) => Promise<void>;
@@ -445,12 +457,17 @@ const mergeLegacyTriesIntoTrackerLogs = (
     .map((e) => (e.loggedAt ? new Date(e.loggedAt).getTime() : NaN))
     .filter((t) => Number.isFinite(t));
 
+  const isTruthyFlag = (val: unknown) =>
+    val === true ||
+    val === 1 ||
+    (typeof val === 'string' && ['true', 'yes', '1'].includes(val.trim().toLowerCase()));
+
   const legacyEntries: ConversationTrackerEntry[] = [];
   for (const tryNum of [1, 2, 3] as const) {
     const flag =
       kind === 'sms'
-        ? prop[`Text Message ${tryNum} Sent`] === true
-        : prop[`Called Owner Try ${tryNum}`] === true;
+        ? isTruthyFlag(prop[`Text Message ${tryNum} Sent`])
+        : isTruthyFlag(prop[`Called Owner Try ${tryNum}`]);
     const rawTs =
       kind === 'sms'
         ? prop[`TMS ${tryNum} Date and Time`]
@@ -498,7 +515,7 @@ const mergeLegacyTriesIntoTrackerLogs = (
   return combined;
 };
 
-const normalizeTextMessageTrackerLogs = (
+export const normalizeTextMessageTrackerLogs = (
   raw: unknown,
   prop?: OffMarketProperty
 ): ConversationTrackerEntry[] =>
@@ -703,7 +720,7 @@ const mergePhoneStatusIntoCallTrackerLogs = (
   return combined;
 };
 
-const normalizePhoneCallTrackerLogs = (
+export const normalizePhoneCallTrackerLogs = (
   raw: unknown,
   prop?: OffMarketProperty
 ): ConversationTrackerEntry[] =>
@@ -715,6 +732,15 @@ const normalizePhoneCallTrackerLogs = (
     ),
     prop
   );
+
+export const isPhoneStatusCallTrackerEntry = (entry: ConversationTrackerEntry): boolean => {
+  const id = String(entry?.id || '').trim().toLowerCase();
+  if (id.startsWith('legacy-phone-status-') || id.startsWith('call-status-')) {
+    return true;
+  }
+  const msg = String(entry?.message || '').trim().toLowerCase();
+  return msg.includes('phone number does not work') || msg.includes('wrong phone number');
+};
 
 export const DATE_OFF_MARKET_COLUMNS = new Set<keyof OffMarketProperty>([
   'Last Sale Date',
@@ -1017,6 +1043,8 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   property,
   initialTemplates,
   onSaveTemplates,
+  initialQuickNotes,
+  onSaveQuickNotes,
   onPropertyUpdated,
   onClose,
   onSave,
@@ -1094,6 +1122,14 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   const [phoneStatusError, setPhoneStatusError] = useState<string | null>(null);
   const [textGeneratorError, setTextGeneratorError] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
+  const [quickNoteOptions, setQuickNoteOptions] = useState<QuickNoteOption[]>(() => {
+    if (initialQuickNotes && initialQuickNotes.length > 0) return initialQuickNotes;
+    const fromProp = parseQuickNoteOptions(getRawQuickNoteOptionsFromProperty(property));
+    if (fromProp.length > 0) return fromProp;
+    return loadLocalQuickNoteOptions() || [];
+  });
+  const [isQuickNotesModalOpen, setIsQuickNotesModalOpen] = useState(false);
+  const [applyingQuickNoteId, setApplyingQuickNoteId] = useState<string | null>(null);
 
   const [renovationComps, setRenovationComps] = useState<[Comparable | null, Comparable | null, Comparable | null]>(() => [
     normalizeComparableInput(property['Renovation Comparable 1']),
@@ -1342,6 +1378,16 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       setPhoneStatusError(null);
       setOpenPhoneStatusMenu(null);
       setIsTemplateModalOpen(false);
+      setIsQuickNotesModalOpen(false);
+      setApplyingQuickNoteId(null);
+      const fromPropQuickNotes = parseQuickNoteOptions(getRawQuickNoteOptionsFromProperty(property));
+      const resolvedQuickNotes =
+        initialQuickNotes && initialQuickNotes.length > 0
+          ? initialQuickNotes
+          : fromPropQuickNotes.length > 0
+            ? fromPropQuickNotes
+            : loadLocalQuickNoteOptions() || [];
+      setQuickNoteOptions(resolvedQuickNotes);
       setSaveError(null);
       setConfirmDelete(false);
       setIsMoveMenuOpen(false);
@@ -1363,6 +1409,11 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   }, [initialTemplates]);
 
   useEffect(() => {
+    if (initialQuickNotes === undefined) return;
+    setQuickNoteOptions(initialQuickNotes);
+  }, [initialQuickNotes]);
+
+  useEffect(() => {
     if (!isMoveMenuOpen && !openPhoneStatusMenu) return;
     const handleWindowClick = () => {
       setIsMoveMenuOpen(false);
@@ -1379,6 +1430,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           setOpenPhoneStatusMenu(null);
           return;
         }
+        if (isQuickNotesModalOpen) {
+          setIsQuickNotesModalOpen(false);
+          return;
+        }
         if (isTemplateModalOpen) {
           setIsTemplateModalOpen(false);
           return;
@@ -1388,7 +1443,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isTemplateModalOpen, openPhoneStatusMenu]);
+  }, [onClose, isTemplateModalOpen, isQuickNotesModalOpen, openPhoneStatusMenu]);
 
   const fullPropertyAddress = useMemo(
     () =>
@@ -1707,6 +1762,157 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }
   };
 
+  const handleDeleteTrackerEntry = async (
+    kind: 'text' | 'call' | 'conversation',
+    index: number
+  ) => {
+    setTextGeneratorError(null);
+    const currentLogs =
+      kind === 'text'
+        ? textMessageLogs
+        : kind === 'call'
+          ? phoneCallLogs
+          : conversationLogs;
+    const targetEntry = currentLogs[index];
+    if (!targetEntry) return;
+
+    const nextLogs = currentLogs.filter((_, idx) => idx !== index);
+    const updatePayload: Record<string, any> = {};
+    let nextStatusMapOverride: Record<string, PhoneNumberStatusEntry> | null = null;
+    const DEDUPE_MS = 2 * 60 * 1000;
+    const targetMs = targetEntry.loggedAt ? new Date(targetEntry.loggedAt).getTime() : NaN;
+
+    if (kind === 'text') {
+      updatePayload['Text Message Tracker'] = nextLogs.length > 0 ? nextLogs : null;
+      for (const tryNum of [1, 2, 3] as const) {
+        const legacyMatch = targetEntry.id?.match(
+          new RegExp(`^legacy-sms-try-(?:\\d+-)?${tryNum}$`)
+        );
+        const rawTs = property[`TMS ${tryNum} Date and Time`];
+        const tsMs =
+          typeof rawTs === 'string' && rawTs.trim() ? new Date(rawTs.trim()).getTime() : NaN;
+        const matchedLegacyByTime =
+          Number.isFinite(targetMs) &&
+          Number.isFinite(tsMs) &&
+          Math.abs(targetMs - tsMs) <= DEDUPE_MS &&
+          !nextLogs.some((l) => {
+            const ms = l.loggedAt ? new Date(l.loggedAt).getTime() : NaN;
+            return Number.isFinite(ms) && Math.abs(ms - tsMs) <= DEDUPE_MS;
+          });
+        if (legacyMatch || matchedLegacyByTime) {
+          updatePayload[`Text Message ${tryNum} Sent`] = false;
+          updatePayload[`TMS ${tryNum} Date and Time`] = null;
+        }
+      }
+    } else if (kind === 'call') {
+      updatePayload['Phone Call Tracker'] = nextLogs.length > 0 ? nextLogs : null;
+      for (const tryNum of [1, 2, 3] as const) {
+        const legacyMatch = targetEntry.id?.match(
+          new RegExp(`^legacy-call-try-(?:\\d+-)?${tryNum}$`)
+        );
+        const rawTs = property[`Called Try ${tryNum} Date and Time`];
+        const tsMs =
+          typeof rawTs === 'string' && rawTs.trim() ? new Date(rawTs.trim()).getTime() : NaN;
+        const matchedLegacyByTime =
+          Number.isFinite(targetMs) &&
+          Number.isFinite(tsMs) &&
+          Math.abs(targetMs - tsMs) <= DEDUPE_MS &&
+          !nextLogs.some((l) => {
+            const ms = l.loggedAt ? new Date(l.loggedAt).getTime() : NaN;
+            return Number.isFinite(ms) && Math.abs(ms - tsMs) <= DEDUPE_MS;
+          });
+        if (legacyMatch || matchedLegacyByTime) {
+          updatePayload[`Called Owner Try ${tryNum}`] = false;
+          updatePayload[`Called Try ${tryNum} Date and Time`] = null;
+        }
+      }
+
+      if (targetEntry.id?.startsWith('legacy-phone-status-')) {
+        const entryKey = targetEntry.id.slice('legacy-phone-status-'.length);
+        if (Object.prototype.hasOwnProperty.call(phoneNumberStatusMap, entryKey)) {
+          const nextMap = { ...phoneNumberStatusMap };
+          delete nextMap[entryKey];
+          nextStatusMapOverride = nextMap;
+          updatePayload['Phone Number Status'] =
+            Object.keys(nextMap).length > 0 ? nextMap : null;
+        }
+      } else if (targetEntry.id?.startsWith('call-status-') && targetEntry.loggedAt) {
+        const matchingKeys = Object.entries(phoneNumberStatusMap)
+          .filter(([, statusEntry]) => statusEntry.updatedAt === targetEntry.loggedAt)
+          .map(([k]) => k);
+        if (matchingKeys.length > 0) {
+          const nextMap = { ...phoneNumberStatusMap };
+          for (const k of matchingKeys) {
+            delete nextMap[k];
+          }
+          nextStatusMapOverride = nextMap;
+          updatePayload['Phone Number Status'] =
+            Object.keys(nextMap).length > 0 ? nextMap : null;
+        }
+      }
+    } else {
+      updatePayload['Conversation Tracker'] = nextLogs.length > 0 ? nextLogs : null;
+    }
+
+    if (isNewProperty) {
+      if (kind === 'text') setTextMessageLogs(nextLogs);
+      else if (kind === 'call') setPhoneCallLogs(nextLogs);
+      else setConversationLogs(nextLogs);
+      if (nextStatusMapOverride) setPhoneNumberStatusMap(nextStatusMapOverride);
+      if (saveSuccess) setSaveSuccess(false);
+      return;
+    }
+
+    const setBusy =
+      kind === 'text'
+        ? setIsLoggingTextMessage
+        : kind === 'call'
+          ? setIsLoggingPhoneCall
+          : setIsLoggingConversation;
+
+    setBusy(true);
+    try {
+      const { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update(updatePayload)
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(error.message || 'Failed to delete tracker log in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        ...updatePayload,
+      };
+      if (kind === 'text') {
+        setTextMessageLogs(
+          normalizeTextMessageTrackerLogs(saved['Text Message Tracker'] ?? nextLogs, saved)
+        );
+      } else if (kind === 'call') {
+        if (nextStatusMapOverride) {
+          setPhoneNumberStatusMap(
+            normalizePhoneNumberStatusMap(saved['Phone Number Status'] ?? nextStatusMapOverride)
+          );
+        }
+        setPhoneCallLogs(
+          normalizePhoneCallTrackerLogs(saved['Phone Call Tracker'] ?? nextLogs, saved)
+        );
+      } else {
+        setConversationLogs(
+          normalizeConversationTrackerLogs(saved['Conversation Tracker'] ?? nextLogs)
+        );
+      }
+      onPropertyUpdated?.(saved);
+    } catch (err: any) {
+      setTextGeneratorError(err?.message || 'Failed to delete tracker log.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const persistNotesUpdate = async (nextNotes: string[]): Promise<boolean> => {
     setNotesError(null);
     const dbNotes = nextNotes.length > 0 ? nextNotes : null;
@@ -1782,6 +1988,74 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       setEditingNoteIndex(null);
       setEditNoteDraft('');
     }
+  };
+
+  const handleApplyQuickNote = async (option: QuickNoteOption) => {
+    if (isSavingNote) return;
+    const noteBody = (option.note || option.title || '').trim();
+    if (!noteBody) return;
+
+    setApplyingQuickNoteId(option.id);
+    try {
+      const userName = (currentUser?.name || currentUser?.email || 'User').trim();
+      const stamped = formatStampedOffMarketNote(noteBody, userName);
+      const nextNotes = [stamped, ...noteEntries];
+      await persistNotesUpdate(nextNotes);
+    } finally {
+      setApplyingQuickNoteId(null);
+    }
+  };
+
+  const handleSaveQuickNoteOptions = async (updatedOptions: QuickNoteOption[]) => {
+    if (onSaveQuickNotes) {
+      await onSaveQuickNotes(updatedOptions, property);
+      setQuickNoteOptions(updatedOptions);
+      return;
+    }
+
+    const dbValue = updatedOptions.length > 0 ? updatedOptions : null;
+    if (!isNewProperty) {
+      const primaryCol = resolveQuickNoteColumn(property as Record<string, any>);
+      const fallbackCol =
+        primaryCol === 'Quick Note Options' ? 'Quick Notes Options' : 'Quick Note Options';
+
+      let usedCol = primaryCol;
+      let { data, error } = await supabase
+        .from('OffMarketProperties')
+        .update({ [primaryCol]: dbValue })
+        .eq('id', property.id)
+        .select()
+        .single();
+
+      if (
+        error &&
+        /column|schema cache/i.test(error.message || '') &&
+        error.message.includes(primaryCol)
+      ) {
+        usedCol = fallbackCol;
+        const retry = await supabase
+          .from('OffMarketProperties')
+          .update({ [fallbackCol]: dbValue })
+          .eq('id', property.id)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        throw new Error(error.message || 'Failed to save Quick Note Options in Supabase.');
+      }
+
+      const saved = (data as OffMarketProperty) || {
+        ...property,
+        [usedCol]: dbValue,
+      };
+      onPropertyUpdated?.(saved);
+    }
+
+    saveLocalQuickNoteOptions(updatedOptions);
+    setQuickNoteOptions(updatedOptions);
   };
 
   const buildOwnerDisplayName = (
@@ -2156,6 +2430,11 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
       const showNotesSection =
         section.id === 'notes' &&
         ('notes'.includes(q) ||
+          'quick notes'.includes(q) ||
+          'add quick notes'.includes(q) ||
+          quickNoteOptions.some(
+            (opt) => opt.title.toLowerCase().includes(q) || opt.note.toLowerCase().includes(q)
+          ) ||
           noteEntries.some((entry) => entry.toLowerCase().includes(q)) ||
           newNoteText.toLowerCase().includes(q));
 
@@ -2194,6 +2473,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     conversationLogs,
     noteEntries,
     newNoteText,
+    quickNoteOptions,
     textMessageText,
     renovationComps,
     newConstructionComps,
@@ -2359,6 +2639,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
         finalNotes = [formatStampedOffMarketNote(pendingNote, userName), ...noteEntries];
       }
       payload['Notes'] = finalNotes.length > 0 ? finalNotes : null;
+      if (isNewProperty && quickNoteOptions.length > 0) {
+        const quickNoteCol = resolveQuickNoteColumn(property as Record<string, any>);
+        payload[quickNoteCol] = quickNoteOptions;
+      }
 
       justSavedRef.current = true;
       await onSave(payload as OffMarketProperty);
@@ -2691,6 +2975,56 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                       >
                         Use New Construction ARV
                       </button>
+                    </div>
+                  </div>
+                ) : section.id === 'notes' ? (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-gray-200 dark:border-gray-800">
+                      <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                        <span className="text-blue-500">{section.icon}</span>
+                        {section.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setIsQuickNotesModalOpen(true)}
+                        className="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center gap-1.5 transition-colors"
+                      >
+                        <Zap size={12} className="text-blue-500 shrink-0" />
+                        <span>Quick Notes</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {quickNoteOptions.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => setIsQuickNotesModalOpen(true)}
+                          className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800/90 border border-dashed border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:border-blue-500 dark:hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5 transition-colors"
+                        >
+                          <Plus size={13} className="text-blue-500 shrink-0" />
+                          <span>Add Quick Notes</span>
+                        </button>
+                      ) : (
+                        quickNoteOptions.map((opt) => {
+                          const isApplying = applyingQuickNoteId === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={isSavingNote || isSaving || isDeleting}
+                              onClick={() => handleApplyQuickNote(opt)}
+                              title={opt.note}
+                              className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 text-gray-800 dark:text-gray-100 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/30 flex items-center gap-1.5 disabled:opacity-50 transition-colors"
+                            >
+                              {isApplying ? (
+                                <Loader2 size={12} className="animate-spin text-blue-500 shrink-0" />
+                              ) : (
+                                <Zap size={12} className="text-blue-500 shrink-0" />
+                              )}
+                              <span>{opt.title}</span>
+                            </button>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -3405,9 +3739,21 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                         <span className="text-gray-800 dark:text-gray-100 font-medium">
                                           {entry.message}
                                         </span>
-                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
-                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
-                                        </span>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                                            {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                            onClick={() => handleDeleteTrackerEntry('text', idx)}
+                                            title="Delete text message log"
+                                            aria-label="Delete text message log"
+                                            className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-40"
+                                          >
+                                            <Trash2 size={11} />
+                                          </button>
+                                        </div>
                                       </div>
                                       {metaParts.length > 0 && (
                                         <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
@@ -3463,9 +3809,21 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                         <span className="text-gray-800 dark:text-gray-100 font-medium">
                                           {entry.message}
                                         </span>
-                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
-                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
-                                        </span>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                                            {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                            onClick={() => handleDeleteTrackerEntry('call', idx)}
+                                            title="Delete phone call log"
+                                            aria-label="Delete phone call log"
+                                            className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-40"
+                                          >
+                                            <Trash2 size={11} />
+                                          </button>
+                                        </div>
                                       </div>
                                       {metaParts.length > 0 && (
                                         <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
@@ -3521,9 +3879,21 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                         <span className="text-gray-800 dark:text-gray-100 font-medium">
                                           {entry.message}
                                         </span>
-                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
-                                          {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
-                                        </span>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                                            {entry.loggedAtEst || formatConversationEstTimestamp(entry.loggedAt)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation || isMarkingDnc || isSaving || isDeleting}
+                                            onClick={() => handleDeleteTrackerEntry('conversation', idx)}
+                                            title="Delete conversation log"
+                                            aria-label="Delete conversation log"
+                                            className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-40"
+                                          >
+                                            <Trash2 size={11} />
+                                          </button>
+                                        </div>
                                       </div>
                                       {metaParts.length > 0 && (
                                         <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">
@@ -4196,6 +4566,14 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
           previewContext={buildTemplateContext(selectedOwner, formState)}
           onSave={handleSaveTemplates}
           onClose={() => setIsTemplateModalOpen(false)}
+        />
+      )}
+
+      {isQuickNotesModalOpen && (
+        <QuickNotesModal
+          quickNotes={quickNoteOptions}
+          onSave={handleSaveQuickNoteOptions}
+          onClose={() => setIsQuickNotesModalOpen(false)}
         />
       )}
     </div>

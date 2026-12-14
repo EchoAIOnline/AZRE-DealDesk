@@ -144,6 +144,23 @@ const processIncomingItem = (item: any, tableName: string) => {
         processed.buyersWhoPassed = cleanArrayField(processed.buyersWhoPassed, false);
         if (tableName === 'JVDeals' && (!processed.pipelineType || processed.pipelineType === 'jv')) processed.pipelineType = 'dfd';
         else if (tableName === 'Deals' && (!processed.pipelineType || processed.pipelineType === 'main')) processed.pipelineType = 'mls';
+
+        if (processed['Renovation Size Adjusted ARV'] !== undefined) {
+            const rawRenoSizeAdj = processed['Renovation Size Adjusted ARV'];
+            processed.renovationSizeAdjustedARV =
+                rawRenoSizeAdj !== null && rawRenoSizeAdj !== '' && !Number.isNaN(Number(rawRenoSizeAdj))
+                    ? Number(rawRenoSizeAdj)
+                    : null;
+            delete processed['Renovation Size Adjusted ARV'];
+        }
+        if (processed['New Construction Size Adjusted ARV'] !== undefined) {
+            const rawNewConstSizeAdj = processed['New Construction Size Adjusted ARV'];
+            processed.newConstructionSizeAdjustedARV =
+                rawNewConstSizeAdj !== null && rawNewConstSizeAdj !== '' && !Number.isNaN(Number(rawNewConstSizeAdj))
+                    ? Number(rawNewConstSizeAdj)
+                    : null;
+            delete processed['New Construction Size Adjusted ARV'];
+        }
     }
 
     if (tableName === 'Wholesalers') {
@@ -549,6 +566,24 @@ export const api = {
             }
             delete (payload as any).queueStatue;
             delete payload.status;
+
+            if (Object.prototype.hasOwnProperty.call(payload, 'renovationSizeAdjustedARV') || Object.prototype.hasOwnProperty.call(payload, 'Renovation Size Adjusted ARV')) {
+                const rawRenoSizeAdj = payload.renovationSizeAdjustedARV ?? payload['Renovation Size Adjusted ARV'];
+                payload['Renovation Size Adjusted ARV'] =
+                    rawRenoSizeAdj !== undefined && rawRenoSizeAdj !== null && rawRenoSizeAdj !== '' && !Number.isNaN(Number(rawRenoSizeAdj))
+                        ? Number(rawRenoSizeAdj)
+                        : null;
+            }
+            delete payload.renovationSizeAdjustedARV;
+
+            if (Object.prototype.hasOwnProperty.call(payload, 'newConstructionSizeAdjustedARV') || Object.prototype.hasOwnProperty.call(payload, 'New Construction Size Adjusted ARV')) {
+                const rawNewConstSizeAdj = payload.newConstructionSizeAdjustedARV ?? payload['New Construction Size Adjusted ARV'];
+                payload['New Construction Size Adjusted ARV'] =
+                    rawNewConstSizeAdj !== undefined && rawNewConstSizeAdj !== null && rawNewConstSizeAdj !== '' && !Number.isNaN(Number(rawNewConstSizeAdj))
+                        ? Number(rawNewConstSizeAdj)
+                        : null;
+            }
+            delete payload.newConstructionSizeAdjustedARV;
             
             
             
@@ -581,6 +616,7 @@ export const api = {
         
         
         try {
+            const originalPayloadValues = { ...payload };
             let { data, error } = await supabase.from(table).upsert(payload).select().single();
             if (table === 'Deals') {
                 console.log("Upsert response data:", data);
@@ -714,7 +750,7 @@ export const api = {
             if (data && missingColumns.length > 0) {
                 // Re-inject so frontend state isn't missing the property
                 for (const col of missingColumns) {
-                     data[col] = item[col];
+                     data[col] = originalPayloadValues[col] !== undefined ? originalPayloadValues[col] : item[col];
                 }
             }
             
@@ -842,6 +878,24 @@ export const api = {
                 }
                 delete (payload as any).queueStatue;
                 delete payload.status;
+
+                if (Object.prototype.hasOwnProperty.call(payload, 'renovationSizeAdjustedARV') || Object.prototype.hasOwnProperty.call(payload, 'Renovation Size Adjusted ARV')) {
+                    const rawRenoSizeAdj = payload.renovationSizeAdjustedARV ?? payload['Renovation Size Adjusted ARV'];
+                    payload['Renovation Size Adjusted ARV'] =
+                        rawRenoSizeAdj !== undefined && rawRenoSizeAdj !== null && rawRenoSizeAdj !== '' && !Number.isNaN(Number(rawRenoSizeAdj))
+                            ? Number(rawRenoSizeAdj)
+                            : null;
+                }
+                delete payload.renovationSizeAdjustedARV;
+
+                if (Object.prototype.hasOwnProperty.call(payload, 'newConstructionSizeAdjustedARV') || Object.prototype.hasOwnProperty.call(payload, 'New Construction Size Adjusted ARV')) {
+                    const rawNewConstSizeAdj = payload.newConstructionSizeAdjustedARV ?? payload['New Construction Size Adjusted ARV'];
+                    payload['New Construction Size Adjusted ARV'] =
+                        rawNewConstSizeAdj !== undefined && rawNewConstSizeAdj !== null && rawNewConstSizeAdj !== '' && !Number.isNaN(Number(rawNewConstSizeAdj))
+                            ? Number(rawNewConstSizeAdj)
+                            : null;
+                }
+                delete payload.newConstructionSizeAdjustedARV;
                 
                 
                 
@@ -850,6 +904,7 @@ export const api = {
             return payload;
         });
 
+        const originalPayloads = payloads.map(p => ({ ...p }));
         let { data, error } = await supabase.from(table).upsert(payloads).select();
         
         let missingColumns: string[] = [];
@@ -906,7 +961,7 @@ export const api = {
         if (data && missingColumns.length > 0 && Array.isArray(data)) {
             data = data.map((d, index) => {
                 for (const col of missingColumns) {
-                    d[col] = items[index][col];
+                    d[col] = originalPayloads[index]?.[col] !== undefined ? originalPayloads[index][col] : items[index][col];
                 }
                 return d;
             });

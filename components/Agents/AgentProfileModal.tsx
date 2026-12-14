@@ -415,6 +415,68 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
         }
     };
 
+    const handleDeleteAgentTrackerEntry = async (
+        kind: 'text' | 'call' | 'conversation',
+        index: number
+    ) => {
+        setTrackerError(null);
+        const config =
+            kind === 'text'
+                ? {
+                      field: 'textMessageTracker' as const,
+                      setBusy: setIsLoggingTextMessage,
+                  }
+                : kind === 'call'
+                  ? {
+                        field: 'phoneCallTracker' as const,
+                        setBusy: setIsLoggingPhoneCall,
+                    }
+                  : {
+                        field: 'conversationTracker' as const,
+                        setBusy: setIsLoggingConversation,
+                    };
+
+        const currentEntries = Array.isArray(formDataRef.current[config.field])
+            ? (formDataRef.current[config.field] as ConversationTrackerEntry[])
+            : [];
+        const targetEntry = currentEntries[index];
+        if (!targetEntry) return;
+
+        const nextEntries = currentEntries.filter((_, idx) => idx !== index);
+        const newData: Agent = {
+            ...formDataRef.current,
+            [config.field]: nextEntries,
+        };
+
+        if (kind === 'text' && targetEntry.id?.startsWith('legacy-agent-sent-text')) {
+            newData.sentTextToAgent = false;
+            if (newData.agentRelationshipDates && typeof newData.agentRelationshipDates === 'object') {
+                const nextDates = { ...newData.agentRelationshipDates };
+                delete nextDates.sentTextToAgent;
+                newData.agentRelationshipDates = nextDates;
+            }
+        } else if (kind === 'conversation' && targetEntry.id?.startsWith('legacy-agent-spoke')) {
+            newData.spokeWithAgent = false;
+            if (newData.agentRelationshipDates && typeof newData.agentRelationshipDates === 'object') {
+                const nextDates = { ...newData.agentRelationshipDates };
+                delete nextDates.spokeWithAgent;
+                newData.agentRelationshipDates = nextDates;
+            }
+        }
+
+        setFormData(newData);
+        config.setBusy(true);
+        try {
+            await saveData(newData);
+            setShowSavedNotification(true);
+            setTimeout(() => setShowSavedNotification(false), 1000);
+        } catch (err: any) {
+            setTrackerError(err?.message || 'Failed to delete tracker log.');
+        } finally {
+            config.setBusy(false);
+        }
+    };
+
     const handleCloseClick = () => {
         const currentJson = JSON.stringify(formDataRef.current);
         if (currentJson !== initialAgentJson.current) {
@@ -1155,11 +1217,23 @@ export const AgentProfileModal: React.FC<AgentProfileModalProps> = ({
                                                                         <span className="text-gray-800 dark:text-gray-100 font-medium">
                                                                             {entry.message}
                                                                         </span>
-                                                                        {entry.loggedAtEst && (
-                                                                            <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
-                                                                                {entry.loggedAtEst}
-                                                                            </span>
-                                                                        )}
+                                                                        <div className="flex items-center gap-1 shrink-0">
+                                                                            {entry.loggedAtEst && (
+                                                                                <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                                                                                    {entry.loggedAtEst}
+                                                                                </span>
+                                                                            )}
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation}
+                                                                                onClick={() => handleDeleteAgentTrackerEntry(tracker.key, idx)}
+                                                                                title={`Delete ${tracker.title.toLowerCase()} entry`}
+                                                                                aria-label={`Delete ${tracker.title.toLowerCase()} entry`}
+                                                                                className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-40"
+                                                                            >
+                                                                                <Trash2 size={11} />
+                                                                            </button>
+                                                                        </div>
                                                                     </div>
                                                                     {metaParts.length > 0 && (
                                                                         <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">

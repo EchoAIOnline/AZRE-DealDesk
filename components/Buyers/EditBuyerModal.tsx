@@ -352,6 +352,57 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
         }
     };
 
+    const handleDeleteBuyerTrackerEntry = async (
+        kind: 'text' | 'call' | 'conversation',
+        index: number
+    ) => {
+        setTrackerError(null);
+        const config =
+            kind === 'text'
+                ? {
+                      field: 'textMessageTracker' as const,
+                      setBusy: setIsLoggingTextMessage,
+                  }
+                : kind === 'call'
+                  ? {
+                        field: 'phoneCallTracker' as const,
+                        setBusy: setIsLoggingPhoneCall,
+                    }
+                  : {
+                        field: 'conversationTracker' as const,
+                        setBusy: setIsLoggingConversation,
+                    };
+
+        const currentEntries = Array.isArray(formDataRef.current[config.field])
+            ? (formDataRef.current[config.field] as ConversationTrackerEntry[])
+            : [];
+        if (index < 0 || index >= currentEntries.length) return;
+
+        const nextEntries = currentEntries.filter((_, idx) => idx !== index);
+        const newData: Buyer = {
+            ...formDataRef.current,
+            [config.field]: nextEntries,
+        };
+
+        setFormData(newData);
+
+        if (isNewEntry && !(formDataRef.current.name || '').trim()) {
+            return;
+        }
+
+        config.setBusy(true);
+        try {
+            await Promise.resolve(onSave(newData, false));
+            initialBuyerJson.current = JSON.stringify(newData);
+            setShowSavedNotification(true);
+            setTimeout(() => setShowSavedNotification(false), 1000);
+        } catch (err: any) {
+            setTrackerError(err?.message || 'Failed to delete tracker log.');
+        } finally {
+            config.setBusy(false);
+        }
+    };
+
     const getLastContactText = () => {
         if (!formData.lastContactDate) return 'Not Set';
         const days = calculateDaysRemaining(formData.lastContactDate);
@@ -1301,9 +1352,21 @@ export const EditBuyerModal: React.FC<EditBuyerModalProps> = ({
                                                                         <span className="text-gray-800 dark:text-gray-100 font-medium">
                                                                             {entry.message}
                                                                         </span>
-                                                                        <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap shrink-0 tabular-nums">
-                                                                            {entry.loggedAtEst || formatBuyerTrackerEstTimestamp(entry.loggedAt)}
-                                                                        </span>
+                                                                        <div className="flex items-center gap-1 shrink-0">
+                                                                            <span className="text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap tabular-nums">
+                                                                                {entry.loggedAtEst || formatBuyerTrackerEstTimestamp(entry.loggedAt)}
+                                                                            </span>
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={isLoggingTextMessage || isLoggingPhoneCall || isLoggingConversation}
+                                                                                onClick={() => handleDeleteBuyerTrackerEntry(tracker.key, idx)}
+                                                                                title={`Delete ${tracker.title.toLowerCase()} entry`}
+                                                                                aria-label={`Delete ${tracker.title.toLowerCase()} entry`}
+                                                                                className="p-0.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors disabled:opacity-40"
+                                                                            >
+                                                                                <Trash2 size={11} />
+                                                                            </button>
+                                                                        </div>
                                                                     </div>
                                                                     {metaParts.length > 0 && (
                                                                         <div className="text-[10px] text-gray-500 dark:text-gray-400 leading-snug break-words">

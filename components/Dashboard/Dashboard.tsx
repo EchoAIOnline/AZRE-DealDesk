@@ -2636,11 +2636,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             )}
 
             {/* True Free-Form Canvas */}
-            <div ref={canvasContainerRef} className="w-full overflow-x-auto pb-6 custom-scrollbar">
+            <div ref={canvasContainerRef} className="relative z-0 isolate w-full overflow-x-auto pb-6 custom-scrollbar">
                 <div
                     ref={canvasInnerRef}
                     onPointerDown={handleCanvasPointerDown}
-                    className={`relative rounded-2xl transition-colors ${
+                    className={`relative isolate rounded-2xl transition-colors ${
                         isEditMode ? 'border border-dashed border-blue-500/40 bg-white/40 dark:bg-gray-950/30 select-none cursor-crosshair' : ''
                     }`}
                     style={{
