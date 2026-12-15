@@ -2115,7 +2115,9 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     setOpenPhoneStatusMenu(null);
     setPhoneStatusError(null);
 
-    const livePhoneNumber = (formState[phoneFieldKey] ?? '').trim();
+    const livePhoneNumber = String(
+      formState[phoneFieldKey] ?? (property as Record<string, any>)[phoneFieldKey] ?? ''
+    ).trim();
     if (!livePhoneNumber) {
       return;
     }
@@ -4044,10 +4046,10 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                       </div>
                     </div>
 
-                    {textGeneratorError && (
+                    {(textGeneratorError || phoneStatusError) && (
                       <div className="flex items-center gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2">
                         <AlertCircle size={14} className="shrink-0" />
-                        <span>{textGeneratorError}</span>
+                        <span>{textGeneratorError || phoneStatusError}</span>
                       </div>
                     )}
 
@@ -4101,8 +4103,13 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                           ? selectedPhoneSlot
                           : resolveFirstPopulatedPhoneSlot(selectedOwner);
                         return ([1, 2, 3, 4] as const).map((phoneNum) => {
+                          const phoneFieldKey = `Owner ${selectedOwner} Phone Number ${phoneNum}`;
+                          const tmgMenuKey = `tmg:${phoneFieldKey}`;
                           const phoneVal = getOwnerPhoneValue(selectedOwner, phoneNum);
+                          const hasPhoneValue = Boolean(phoneVal && phoneVal.trim().length > 0);
                           const isActivePhone = Boolean(phoneVal) && activePhoneSlot === phoneNum;
+                          const isMenuOpen = hasPhoneValue && openPhoneStatusMenu === tmgMenuKey;
+                          const isBusy = markingPhoneField === phoneFieldKey;
                           const copyKey = `phone-${phoneNum}` as
                             | 'phone-1'
                             | 'phone-2'
@@ -4121,41 +4128,107 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                                   </span>
                                 )}
                               </div>
-                              <div className="relative">
-                                <input
-                                  type="text"
-                                  readOnly
-                                  value={phoneVal}
-                                  placeholder="No phone"
-                                  onClick={(e) => {
-                                    if (phoneVal) {
-                                      setSelectedPhoneSlot(phoneNum);
-                                      (e.target as HTMLInputElement).select();
-                                    }
-                                  }}
-                                  className={`w-full rounded-lg p-2 pr-8 text-xs font-medium border outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 transition-all ${
-                                    isActivePhone
-                                      ? 'border-blue-500 dark:border-blue-500 ring-1 ring-blue-500/30'
-                                      : 'border-gray-300 dark:border-gray-700'
-                                  }`}
-                                />
-                                {phoneVal && (
+                              <div className="flex items-center gap-1.5 relative">
+                                <div className="relative flex-1 min-w-0">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={phoneVal}
+                                    placeholder="No phone"
+                                    onClick={(e) => {
+                                      if (phoneVal) {
+                                        setSelectedPhoneSlot(phoneNum);
+                                        (e.target as HTMLInputElement).select();
+                                      }
+                                    }}
+                                    className={`w-full rounded-lg p-2 pr-8 text-xs font-medium border outline-none bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 transition-all ${
+                                      isActivePhone
+                                        ? 'border-blue-500 dark:border-blue-500 ring-1 ring-blue-500/30'
+                                        : 'border-gray-300 dark:border-gray-700'
+                                    }`}
+                                  />
+                                  {phoneVal && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedPhoneSlot(phoneNum);
+                                        handleCopyAddress(copyKey, phoneVal);
+                                      }}
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
+                                      title={`Select & Copy Owner ${selectedOwner} Phone Number ${phoneNum}`}
+                                    >
+                                      {copiedField === copyKey ? (
+                                        <Check size={13} className="text-emerald-500" />
+                                      ) : (
+                                        <Copy size={13} />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="relative shrink-0">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setSelectedPhoneSlot(phoneNum);
-                                      handleCopyAddress(copyKey, phoneVal);
+                                    disabled={!hasPhoneValue || isBusy || isSaving || isDeleting}
+                                    aria-label={`Set status for Owner ${selectedOwner} Phone Number ${phoneNum}`}
+                                    aria-expanded={isMenuOpen}
+                                    title={
+                                      hasPhoneValue
+                                        ? 'Phone Number Status Decision'
+                                        : 'Enter a phone number to set status'
+                                    }
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (!hasPhoneValue) return;
+                                      setOpenPhoneStatusMenu((prev) =>
+                                        prev === tmgMenuKey ? null : tmgMenuKey
+                                      );
                                     }}
-                                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
-                                    title={`Select & Copy Owner ${selectedOwner} Phone Number ${phoneNum}`}
+                                    className="h-[34px] w-[30px] flex items-center justify-center rounded-lg border transition-colors bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
                                   >
-                                    {copiedField === copyKey ? (
-                                      <Check size={13} className="text-emerald-500" />
+                                    {isBusy ? (
+                                      <Loader2 size={13} className="animate-spin" />
                                     ) : (
-                                      <Copy size={13} />
+                                      <Flag size={12} />
                                     )}
                                   </button>
-                                )}
+
+                                  {isMenuOpen && (
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className={`absolute ${
+                                        phoneNum === 1
+                                          ? 'right-0 sm:left-0 sm:right-auto'
+                                          : 'right-0'
+                                      } top-full mt-1 w-60 rounded-lg bg-white dark:bg-[#1e293b] border border-gray-200 dark:border-gray-700 shadow-xl py-1 z-40`}
+                                    >
+                                      {PHONE_NUMBER_STATUS_OPTIONS.map((option) => (
+                                        <button
+                                          key={option}
+                                          type="button"
+                                          onClick={() =>
+                                            handleSetPhoneNumberStatus(
+                                              phoneFieldKey,
+                                              selectedOwner,
+                                              option
+                                            )
+                                          }
+                                          className={`w-full px-3 py-2 text-left text-xs font-semibold flex items-center gap-2 transition-colors ${
+                                            option === 'Phone Number Does Not Work'
+                                              ? 'text-gray-700 dark:text-gray-200 hover:bg-red-50 dark:hover:bg-red-900/20'
+                                              : 'text-gray-700 dark:text-gray-200 hover:bg-amber-50 dark:hover:bg-amber-900/20'
+                                          }`}
+                                        >
+                                          {option === 'Phone Number Does Not Work' ? (
+                                            <PhoneOff size={13} className="text-red-500 shrink-0" />
+                                          ) : (
+                                            <AlertCircle size={13} className="text-amber-500 shrink-0" />
+                                          )}
+                                          <span className="truncate">{option}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           );

@@ -779,13 +779,32 @@ async function startServer() {
   const apiRouter = express.Router();
   const frontendRouter = express.Router();
 
-  const apiReadyPromise = mountApiRoutes(apiRouter).catch((err) => {
-    console.error("Failed to initialize API routes:", err);
-    throw err;
-  });
+  let apiReadyPromise: Promise<void> | null = null;
+  const ensureApiReady = () => {
+    if (!apiReadyPromise) {
+      apiReadyPromise = mountApiRoutes(apiRouter).catch((err) => {
+        console.error("Failed to initialize API routes:", err);
+        apiReadyPromise = null;
+        throw err;
+      });
+    }
+    return apiReadyPromise;
+  };
+
   const frontendReadyPromise = mountFrontendRoutes(frontendRouter).catch((err) => {
     console.error("Failed to initialize frontend middleware:", err);
     throw err;
+  });
+
+  // Warm API routes right after frontend middleware initializes so cold boot serves port 3000 faster
+  frontendReadyPromise.finally(() => {
+    setTimeout(() => {
+      ensureApiReady().catch(() => {});
+    }, 50);
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' });
   });
 
   app.use(async (req, res, next) => {
@@ -796,7 +815,7 @@ async function startServer() {
       req.path === '/auth/callback'
     ) {
       try {
-        await apiReadyPromise;
+        await ensureApiReady();
       } catch (err: any) {
         return res.status(500).json({ status: 'error', message: err?.message || 'API initialization failed' });
       }
