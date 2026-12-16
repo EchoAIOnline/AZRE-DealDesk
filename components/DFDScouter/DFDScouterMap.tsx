@@ -438,7 +438,44 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
     const searchFilteredProperties = useMemo(() => {
         const q = listSearch.trim().toLowerCase();
         if (!q) return offMarketProperties;
+        const queryDigits = q.replace(/\D/g, '');
+        const normalizedQueryDigits =
+            queryDigits.length === 11 && queryDigits.startsWith('1')
+                ? queryDigits.slice(1)
+                : queryDigits;
+        const shouldMatchPhoneDigits = normalizedQueryDigits.length >= 3 && !/[a-z]/i.test(q);
+
         return offMarketProperties.filter((p) => {
+            const ownerPhones = [
+                p['Owner 1 Phone Number 1'],
+                p['Owner 1 Phone Number 2'],
+                p['Owner 1 Phone Number 3'],
+                p['Owner 2 Phone Number 1'],
+                p['Owner 2 Phone Number 2'],
+                p['Owner 2 Phone Number 3'],
+                p['Owner 3 Phone Number 1'],
+                p['Owner 3 Phone Number 2'],
+                p['Owner 3 Phone Number 3'],
+                p['Owner 4 Phone Number 1'],
+                p['Owner 4 Phone Number 2'],
+                p['Owner 4 Phone Number 3'],
+            ];
+
+            if (shouldMatchPhoneDigits) {
+                const phoneDigitMatch = ownerPhones.some((phone) => {
+                    if (phone === null || phone === undefined || phone === '') return false;
+                    const digits = String(phone).replace(/\D/g, '');
+                    if (!digits) return false;
+                    const normalizedDigits =
+                        digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+                    return (
+                        digits.includes(queryDigits) ||
+                        normalizedDigits.includes(normalizedQueryDigits)
+                    );
+                });
+                if (phoneDigitMatch) return true;
+            }
+
             const haystack = [
                 p['Address'],
                 p['City'],
@@ -452,6 +489,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                 p['Owner 1 Last Name'],
                 p['Owner 2 First Name'],
                 p['Owner 2 Last Name'],
+                ...ownerPhones,
             ]
                 .filter((v) => v !== null && v !== undefined && v !== '')
                 .join(' ')
@@ -1546,9 +1584,15 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
 
     const handleSearchSubmit = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
-        if (search.trim()) {
-            setTriggerSearch(search.trim());
+        const trimmed = search.trim();
+        if (!trimmed) return;
+        const digits = trimmed.replace(/\D/g, '');
+        if (!/[a-z]/i.test(trimmed) && digits.length >= 7) {
+            setListSearch(trimmed);
+            setIsListOpen(true);
+            return;
         }
+        setTriggerSearch(trimmed);
     };
 
     return (
@@ -1693,7 +1737,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                                     type="text"
                                     value={listSearch}
                                     onChange={(e) => setListSearch(e.target.value)}
-                                    placeholder="Filter by address, city, zip, owner..."
+                                    placeholder="Filter by address, city, zip, owner, phone..."
                                     className="w-full bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg py-1.5 pl-8 pr-7 text-xs text-gray-900 dark:text-white placeholder-gray-400 focus:border-blue-500 outline-none"
                                 />
                                 {listSearch && (

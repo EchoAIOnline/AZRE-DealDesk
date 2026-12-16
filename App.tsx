@@ -2512,7 +2512,7 @@ export default function App() {
       
       {isMobileMenuOpen && (<div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsMobileMenuOpen(false)} />)}
       
-      <div className="flex-1 flex flex-col h-full overflow-hidden relative">
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden relative">
           <div className="bg-white dark:bg-gray-800 dark:bg-gradient-to-r dark:from-[#172235] dark:via-[#19253a] dark:to-[#172235] border-b border-gray-200 dark:border-gray-700/80 p-3 md:p-4 shadow-lg flex justify-between items-center z-10 shrink-0 gap-4">
               <div className="flex items-center gap-3 md:gap-4">
                   <div className="md:hidden"><button onClick={() => setIsMobileMenuOpen(true)} className="bg-blue-600 p-2.5 rounded-lg hover:bg-blue-500 transition-colors shadow-sm"><Menu size={24} className="text-white" /></button></div>
@@ -2555,7 +2555,7 @@ export default function App() {
               </div>
           </div>
           
-          <main className="flex-1 overflow-y-auto relative bg-gray-50 dark:bg-gray-900">
+          <main className="flex-1 min-h-0 overflow-y-auto relative bg-gray-50 dark:bg-gray-900">
              <Routes>
                <Route path="/" element={
                  <Dashboard 

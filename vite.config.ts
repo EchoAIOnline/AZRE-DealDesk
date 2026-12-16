@@ -13,7 +13,39 @@ export default defineConfig(({ mode }) => {
         ws: false,
         headers: {
           'Permissions-Policy': 'geolocation=(self)'
+        },
+        watch: {
+          ignored: [
+            '**/node_modules/**',
+            '**/.git/**',
+            '**/dist/**',
+            '**/.aistudio/**',
+            '**/migrated_prompt_history/**',
+            '**/integrations/**',
+            '**/api/**',
+            '**/backend/**',
+            '**/public/assets/**',
+            '**/public/docs/**',
+            '**/public/mockups/**',
+            '**/*.sql',
+            '**/*.py',
+            '**/*.cjs',
+            '**/*.png',
+            '**/*.jpg',
+            '**/*.jpeg',
+            '**/*.webp',
+            '**/*.pdf',
+            '**/*.har',
+            '**/*.md',
+            '**/*.txt',
+            '**/out.json',
+            '**/scrape_result.json',
+            '**/test_zillow_output.json',
+          ]
         }
+      },
+      optimizeDeps: {
+        entries: ['index.html'],
       },
       plugins: [react()],
       define: {

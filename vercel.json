@@ -28,6 +28,10 @@
       "destination": "/api/dashboard-widgets"
     },
     {
+      "source": "/api/pie/(overview|permits|collect|import|config)",
+      "destination": "/api/pie?op=$1"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },

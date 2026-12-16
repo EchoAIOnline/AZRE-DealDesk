@@ -158,7 +158,7 @@ export const DealCard: React.FC<DealCardProps> = ({ deal, agents, onMove, onUpda
         const tDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
         const nDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
         const diffTime = nDate.getTime() - tDate.getTime();
-        diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+        diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
         if (!targetTimeStr && (targetDate.getHours() !== 0 || targetDate.getMinutes() !== 0)) {
             targetTimeStr = targetDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
         }
@@ -166,17 +166,19 @@ export const DealCard: React.FC<DealCardProps> = ({ deal, agents, onMove, onUpda
 
     let textLines: string[] = [];
     let colorClass = '';
+    const showTime = diffDays <= 0 && Boolean(targetTimeStr);
     if (diffDays <= 0) { 
         textLines = ['Today']; 
         colorClass = 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-300 dark:border-green-800'; 
     } else if (diffDays < 7) { 
-        textLines = ['This', 'Week']; 
+        textLines = [diffDays === 1 ? '1 Day' : `${diffDays} Days`, 'Ago']; 
         colorClass = 'bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800'; 
     } else if (diffDays < 14) { 
-        textLines = ['Last', 'Week']; 
+        textLines = ['1 Week', 'Ago']; 
         colorClass = 'bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:border-yellow-800'; 
     } else { 
-        textLines = ['2 Weeks+', 'Ago']; 
+        const weeksAgo = targetDate ? Math.floor(diffDays / 7) : null;
+        textLines = [weeksAgo !== null ? `${weeksAgo} Weeks` : '2 Weeks+', 'Ago']; 
         colorClass = 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-300 dark:border-red-800'; 
     }
 
@@ -187,10 +189,10 @@ export const DealCard: React.FC<DealCardProps> = ({ deal, agents, onMove, onUpda
             title={fullTimestampLabel ? `Added: ${fullTimestampLabel}` : undefined}
             className={`text-[9px] font-bold px-1.5 py-0.5 rounded border flex flex-col items-center justify-center leading-tight shadow-sm ${colorClass} shrink-0`}
         >
-            <div className="flex flex-col items-center leading-none">
+            <div className="flex flex-col items-center leading-none whitespace-nowrap">
                 {textLines.map((line, i) => <span key={i}>{line}</span>)}
             </div>
-            {targetTimeStr && (
+            {showTime && (
                 <span className="text-[8px] font-medium opacity-90 tracking-tight mt-0.5 whitespace-nowrap">
                     {targetTimeStr}
                 </span>

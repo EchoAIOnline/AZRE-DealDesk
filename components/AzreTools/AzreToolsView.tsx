@@ -7,6 +7,7 @@ import {
   Calculator,
   FileCode2,
   CheckSquare,
+  Radar,
   X,
 } from 'lucide-react';
 import { PageNavBar } from '../Shared/PageNavBar';
@@ -15,6 +16,7 @@ import { LoiDesigner } from '../LoiDesigner/LoiDesigner';
 import { CalendarView } from '../Calendar/CalendarView';
 import { DealAnalyzer } from '../DealAnalyzer/DealAnalyzer';
 import { HarListBuilder } from './HarListBuilder';
+import { AzrePieEngine } from './AzrePieEngine';
 import { TasksManager } from '../Tasks/TasksManager';
 import { Agent, Buyer, Deal, Wholesaler, User } from '../../types';
 
@@ -24,6 +26,7 @@ export type AzreToolId =
   | 'calendar'
   | 'deal-analyzer'
   | 'har-list-builder'
+  | 'azre-pie'
   | 'tasks';
 
 interface AzreToolsViewProps {
@@ -109,6 +112,17 @@ const TOOLS: ToolDefinition[] = [
     iconBorder: 'border-cyan-400/40',
     iconText: 'text-white',
     accentGlow: 'group-hover:shadow-cyan-500/30',
+  },
+  {
+    id: 'azre-pie',
+    name: 'AZRE PIE',
+    subtitle: 'Permit Intelligence Engine',
+    icon: <Radar size={34} strokeWidth={1.9} />,
+    headerIcon: <Radar size={18} />,
+    iconBg: 'bg-gradient-to-br from-sky-500 to-blue-700',
+    iconBorder: 'border-sky-400/40',
+    iconText: 'text-white',
+    accentGlow: 'group-hover:shadow-sky-500/30',
   },
   {
     id: 'tasks',
@@ -256,6 +270,15 @@ export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
                 <DealAnalyzer onAddDeal={onAddDealFromAnalyzer} />
               )}
               {activeTool === 'har-list-builder' && <HarListBuilder />}
+              {activeTool === 'azre-pie' && (
+                <AzrePieEngine
+                  deals={deals}
+                  buyers={buyers}
+                  onViewDeal={onViewDeal}
+                  onUpdateBuyer={onUpdateBuyer}
+                  onViewBuyer={onViewBuyer}
+                />
+              )}
               {activeTool === 'tasks' && (
                 <TasksManager
                   deals={deals}

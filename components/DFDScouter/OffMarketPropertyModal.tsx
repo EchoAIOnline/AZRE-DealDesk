@@ -285,12 +285,51 @@ const formatNoteEstTimestamp = (val?: Date | string | null): string => {
   });
 };
 
+const normalizeOffMarketNotesArray = (items: unknown[]): string[] => {
+  const result: string[] = [];
+  let charRun: string[] = [];
+
+  const flushCharRun = () => {
+    if (charRun.length === 0) return;
+    if (charRun.length >= 3) {
+      const joined = charRun.join('').trim();
+      if (joined) {
+        joined
+          .split(/\r?\n+/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .forEach((line) => result.push(line));
+      }
+    } else {
+      charRun
+        .map((ch) => ch.trim())
+        .filter(Boolean)
+        .forEach((ch) => result.push(ch));
+    }
+    charRun = [];
+  };
+
+  for (const item of items) {
+    if (typeof item === 'string' && Array.from(item).length <= 1) {
+      charRun.push(item);
+      continue;
+    }
+    flushCharRun();
+    const formatted =
+      typeof item === 'string' ? item.trim() : item != null ? JSON.stringify(item) : '';
+    if (formatted) {
+      result.push(formatted);
+    }
+  }
+  flushCharRun();
+
+  return result;
+};
+
 const parseOffMarketNotesList = (raw: unknown): string[] => {
   if (!raw) return [];
   if (Array.isArray(raw)) {
-    return raw
-      .map((item) => (typeof item === 'string' ? item.trim() : item != null ? JSON.stringify(item) : ''))
-      .filter(Boolean);
+    return normalizeOffMarketNotesArray(raw);
   }
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
@@ -299,9 +338,7 @@ const parseOffMarketNotesList = (raw: unknown): string[] => {
       try {
         const parsed = JSON.parse(trimmed);
         if (Array.isArray(parsed)) {
-          return parsed
-            .map((item) => (typeof item === 'string' ? item.trim() : item != null ? JSON.stringify(item) : ''))
-            .filter(Boolean);
+          return normalizeOffMarketNotesArray(parsed);
         }
       } catch {
         // Fall through to newline splitting

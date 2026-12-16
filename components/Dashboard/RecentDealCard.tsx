@@ -21,12 +21,13 @@ export const RecentDealCard: React.FC<RecentDealCardProps> = ({ deal, onClick })
     
     // Calculate "Updated X ago" - using logs or createdAt as proxy
     const getLastUpdated = () => {
-        if (deal.logs && deal.logs.length > 0) {
+        if (Array.isArray(deal.logs) && deal.logs.length > 0) {
             const lastLog = deal.logs[0];
-            // Extract date from log string "Oct 24 10:00 AM: ..."
-            const datePart = lastLog.split(': ')[0];
-            // Simple logic to just show the log date string or "Recently"
-            return `Updated ${datePart}`;
+            if (typeof lastLog === 'string' && lastLog.trim()) {
+                // Extract date from log string "Oct 24 10:00 AM: ..."
+                const datePart = lastLog.split(': ')[0];
+                return `Updated ${datePart}`;
+            }
         }
         return 'Updated recently';
     };

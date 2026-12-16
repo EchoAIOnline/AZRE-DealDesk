@@ -1449,8 +1449,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
         let maxRightCanonical = CANONICAL_CANVAS_WIDTH;
         let maxBottom = 900;
         for (const w of widgets) {
-            maxRightCanonical = Math.max(maxRightCanonical, w.x + w.width);
-            maxBottom = Math.max(maxBottom, w.y + w.height + 72);
+            const wx = Number.isFinite(Number(w.x)) ? Number(w.x) : 0;
+            const wy = Number.isFinite(Number(w.y)) ? Number(w.y) : 0;
+            const ww = Number.isFinite(Number(w.width)) ? Number(w.width) : 260;
+            const wh = Number.isFinite(Number(w.height)) ? Number(w.height) : 140;
+            maxRightCanonical = Math.max(maxRightCanonical, wx + ww);
+            maxBottom = Math.max(maxBottom, wy + wh + 72);
         }
         const renderedWidth =
             maxRightCanonical <= CANONICAL_CANVAS_WIDTH
@@ -1458,6 +1462,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
                 : Math.ceil(maxRightCanonical * scaleX) + 48;
         return { width: renderedWidth, height: maxBottom };
     }, [widgets, containerWidth, scaleX]);
+
+    const needsHorizontalScroll = canvasBounds.width > containerWidth + 1;
 
     const renderWidgetContent = (widgetType: DashboardWidgetType) => {
         switch (widgetType) {
@@ -2395,9 +2401,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
     };
 
     return (
-        <div className="bg-gray-50 dark:bg-gray-900 min-h-screen text-gray-900 dark:text-white font-sans">
+        <div className="bg-gray-50 dark:bg-gray-900 min-h-full text-gray-900 dark:text-white font-sans">
             {/* Dashboard Navigation Bar */}
-            <div className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700/80 px-6 pt-2.5 sticky top-0 z-30 transition-colors duration-200">
+            <div className="bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700/80 px-6 pt-2.5 sticky top-0 z-30">
                 <div className="flex items-end justify-between gap-4">
                     <div className="flex items-center overflow-x-auto gap-4 md:gap-5 no-scrollbar min-w-0 flex-1">
                         {dashboardTabs.map((tab) => {
@@ -2636,11 +2642,16 @@ export const Dashboard: React.FC<DashboardProps> = ({ currentUser, deals, agents
             )}
 
             {/* True Free-Form Canvas */}
-            <div ref={canvasContainerRef} className="relative z-0 isolate w-full overflow-x-auto pb-6 custom-scrollbar">
+            <div
+                ref={canvasContainerRef}
+                className={`relative z-0 w-full pb-6 ${
+                    needsHorizontalScroll ? 'overflow-x-auto custom-scrollbar' : 'overflow-visible'
+                }`}
+            >
                 <div
                     ref={canvasInnerRef}
                     onPointerDown={handleCanvasPointerDown}
-                    className={`relative isolate rounded-2xl transition-colors ${
+                    className={`relative rounded-2xl ${
                         isEditMode ? 'border border-dashed border-blue-500/40 bg-white/40 dark:bg-gray-950/30 select-none cursor-crosshair' : ''
                     }`}
                     style={{
