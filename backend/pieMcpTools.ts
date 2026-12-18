@@ -9,7 +9,7 @@ import {
   searchPieGeoForMcp,
   searchPiePermitsForMcp,
   submitPieDeveloperReview,
-} from './pieEngine.ts';
+} from './pieEngine.js';
 
 export interface PieMcpToolDef {
   name: string;

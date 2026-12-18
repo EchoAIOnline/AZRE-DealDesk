@@ -34,7 +34,7 @@ import {
   isSentinelOrInvalidDate,
   normalizeAddressForMatch,
   validatePermitRecord,
-} from '../shared/pieTypes.ts';
+} from '../shared/pieTypes.js';
 
 const ALLOWED_EXTERNAL_HOST_SUFFIXES = [
   'arcgis.com',

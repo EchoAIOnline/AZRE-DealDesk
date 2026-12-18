@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { JURISDICTION_DEFINITIONS } from '../shared/pieTypes.ts';
+import { JURISDICTION_DEFINITIONS } from '../shared/pieTypes.js';
 import {
   decidePieDeveloperReview,
   getPieDeeds,
@@ -16,7 +16,7 @@ import {
   savePieConfig,
   submitPieDeveloperReview,
   upsertPieDeedRecord,
-} from '../backend/pieEngine.ts';
+} from '../backend/pieEngine.js';
 
 const VALID_JURISDICTION_IDS = new Set(JURISDICTION_DEFINITIONS.map((j) => j.id));
 

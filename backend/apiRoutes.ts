@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type express from "express";
-import { pieMcpTools, executePieMcpTool } from "./pieMcpTools.ts";
+import { pieMcpTools, executePieMcpTool } from "./pieMcpTools.js";
 
 // Initialize SES client lazily
 let sesClient: any = null;
