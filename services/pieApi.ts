@@ -1,6 +1,11 @@
 import { supabase } from './api';
 import type {
+  DeedRecord,
+  DeedRole,
+  DeveloperLifecycleStatus,
+  DeveloperReviewItem,
   JurisdictionConfigOverride,
+  OwnershipChainSummary,
   PermitEvent,
   PermitRecord,
   PieOverviewResponse,
@@ -75,7 +80,7 @@ export const pieApi = {
 
   async collectSingle(
     jurisdictionId: string,
-    options: { limitPerSource?: number; daysBack?: number; customArcgisUrl?: string } = {}
+    options: { limitPerSource?: number; daysBack?: number; exhaustDateRange?: boolean; customArcgisUrl?: string } = {}
   ): Promise<{ run: ScrapeRunRecord; persistenceMode: 'supabase' | 'session_cache' }> {
     const headers = await getAuthHeaders();
     const res = await fetch('/api/pie/collect', {
@@ -92,7 +97,7 @@ export const pieApi = {
 
   async collectBatch(
     jurisdictionIds?: string[],
-    options: { limitPerSource?: number; daysBack?: number } = {}
+    options: { limitPerSource?: number; daysBack?: number; exhaustDateRange?: boolean } = {}
   ): Promise<{ runs: ScrapeRunRecord[]; persistenceMode: 'supabase' | 'session_cache' }> {
     const headers = await getAuthHeaders();
     const res = await fetch('/api/pie/collect', {
@@ -133,6 +138,156 @@ export const pieApi = {
       method: 'POST',
       headers,
       body: JSON.stringify(config),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async getDeeds(filters: {
+    jurisdictionId?: string;
+    parcelId?: string;
+    address?: string;
+    search?: string;
+  } = {}): Promise<{ persistenceMode: 'supabase' | 'session_cache'; deeds: DeedRecord[] }> {
+    const headers = await getAuthHeaders();
+    const params = new URLSearchParams();
+    if (filters.jurisdictionId && filters.jurisdictionId !== 'all') params.set('jurisdictionId', filters.jurisdictionId);
+    if (filters.parcelId) params.set('parcelId', filters.parcelId);
+    if (filters.address) params.set('address', filters.address);
+    if (filters.search) params.set('search', filters.search);
+    const qs = params.toString();
+    const res = await fetch(`/api/pie/deeds${qs ? `?${qs}` : ''}`, { method: 'GET', headers });
+    return parseJsonResponse(res);
+  },
+
+  async saveDeed(payload: {
+    jurisdictionId: string;
+    parcelId: string;
+    address: string;
+    instrumentNumber: string;
+    deedType: string;
+    grantor: string;
+    grantee: string;
+    recordingDate?: string | null;
+    saleDate?: string | null;
+    salePrice?: number | null;
+    role?: DeedRole;
+    sourceName?: string;
+    sourceUrl?: string;
+    verificationStatus?: 'verified' | 'imported' | 'unverified';
+    notes?: string;
+  }): Promise<{ persistenceMode: 'supabase' | 'session_cache'; deed: DeedRecord }> {
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/pie/deeds', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async importDeedFile(
+    jurisdictionId: string,
+    fileName: string,
+    base64Content: string
+  ): Promise<{ persistenceMode: 'supabase' | 'session_cache'; importedCount: number; deeds: DeedRecord[] }> {
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/pie/import-deeds', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jurisdictionId, fileName, base64Content }),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async getOwnershipChain(query: {
+    jurisdictionId?: string;
+    parcelId?: string;
+    address?: string;
+  }): Promise<OwnershipChainSummary> {
+    const headers = await getAuthHeaders();
+    const params = new URLSearchParams();
+    if (query.jurisdictionId) params.set('jurisdictionId', query.jurisdictionId);
+    if (query.parcelId) params.set('parcelId', query.parcelId);
+    if (query.address) params.set('address', query.address);
+    const res = await fetch(`/api/pie/ownership-chain?${params.toString()}`, { method: 'GET', headers });
+    return parseJsonResponse(res);
+  },
+
+  async lookupCobbInspections(query: { address?: string; parcelId?: string }): Promise<{
+    parcel: Record<string, any> | null;
+    inspections: Array<{
+      permitNo: string;
+      subType: string;
+      inspectionType: string;
+      status: string;
+      resultDate: string | null;
+      address: string;
+    }>;
+    permitsSummary: Array<{
+      permitNo: string;
+      subType: string;
+      inspectionCount: number;
+      firstDate: string | null;
+      lastDate: string | null;
+      passedFinal: boolean;
+      statuses: string[];
+    }>;
+    note: string;
+  }> {
+    const headers = await getAuthHeaders();
+    const params = new URLSearchParams();
+    if (query.address) params.set('address', query.address);
+    if (query.parcelId) params.set('parcelId', query.parcelId);
+    const res = await fetch(`/api/pie/cobb-inspections?${params.toString()}`, { method: 'GET', headers });
+    return parseJsonResponse(res);
+  },
+
+  async getReviews(
+    status: 'pending' | 'approved' | 'rejected' | 'all' = 'all'
+  ): Promise<{ persistenceMode: 'supabase' | 'session_cache'; reviews: DeveloperReviewItem[] }> {
+    const headers = await getAuthHeaders();
+    const res = await fetch(`/api/pie/reviews?status=${status}`, { method: 'GET', headers });
+    return parseJsonResponse(res);
+  },
+
+  async submitReview(payload: {
+    developerKey: string;
+    developerName: string;
+    lifecycleStatus?: DeveloperLifecycleStatus;
+    associatedLlcs?: string[];
+    principals?: string[];
+    matchedBuyerId?: string | null;
+    matchedBuyerName?: string | null;
+    suggestedProjects?: DeveloperReviewItem['suggestedProjects'];
+    missingContactFields?: string[];
+    missingCriteriaFields?: string[];
+    evidence?: string[];
+    notes?: string;
+  }): Promise<{ persistenceMode: 'supabase' | 'session_cache'; review: DeveloperReviewItem }> {
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/pie/reviews', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    return parseJsonResponse(res);
+  },
+
+  async decideReview(payload: {
+    id: string;
+    decision: 'approved' | 'rejected' | 'pending';
+    lifecycleStatus?: DeveloperLifecycleStatus;
+    associatedLlcs?: string[];
+    principals?: string[];
+    matchedBuyerId?: string | null;
+    matchedBuyerName?: string | null;
+    notes?: string;
+  }): Promise<{ persistenceMode: 'supabase' | 'session_cache'; review: DeveloperReviewItem }> {
+    const headers = await getAuthHeaders();
+    const res = await fetch('/api/pie/reviews', {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify(payload),
     });
     return parseJsonResponse(res);
   },

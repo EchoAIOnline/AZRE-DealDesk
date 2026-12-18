@@ -42,12 +42,18 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
       ? `${permit.address}, ${permit.city}, ${permit.state || 'GA'}${permit.zip ? ` ${permit.zip}` : ''}`
       : permit.address
   );
-  const [boughtFor, setBoughtFor] = useState<string>('0');
+  const [boughtFor, setBoughtFor] = useState<string>(
+    permit.landAcquisitionPrice && permit.landAcquisitionPrice > 0
+      ? String(Math.round(permit.landAcquisitionPrice))
+      : '0'
+  );
+  // NEVER copy construction valuation into resale price — keep financials strictly separate
   const [soldFor, setSoldFor] = useState<string>(
-    permit.valuation && permit.valuation > 0 ? String(Math.round(permit.valuation)) : '0'
+    permit.salePrice && permit.salePrice > 0 ? String(Math.round(permit.salePrice)) : '0'
   );
   const [yearBuild, setYearBuild] = useState<string>(defaultYear);
-  const [soldDate, setSoldDate] = useState<string>(permit.coDate || '');
+  const [soldDate, setSoldDate] = useState<string>(permit.saleDate || permit.coDate || '');
+  const [manualReviewConfirmed, setManualReviewConfirmed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -85,10 +91,24 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
     );
   }, [selectedBuyer, address]);
 
+  const selectedMatch = useMemo(
+    () => matchedBuyers.find((m) => String(m.buyerId) === String(selectedBuyerId)) || null,
+    [matchedBuyers, selectedBuyerId]
+  );
+
+  const needsManualReview = Boolean(
+    (selectedMatch && selectedMatch.requiresReview) ||
+      (permit.reviewStatus && permit.reviewStatus !== 'qualified')
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedBuyer) {
       setErrorMsg('Please select a buyer from your Buyer Database.');
+      return;
+    }
+    if (needsManualReview && !manualReviewConfirmed) {
+      setErrorMsg('Please confirm manual review before linking this record to the buyer Project Tracker.');
       return;
     }
     const trimmedAddr = address.trim();
@@ -183,7 +203,10 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
             </div>
             <select
               value={selectedBuyerId}
-              onChange={(e) => setSelectedBuyerId(e.target.value)}
+              onChange={(e) => {
+                setSelectedBuyerId(e.target.value);
+                setManualReviewConfirmed(false);
+              }}
               className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-[#0B1220] text-gray-900 dark:text-white"
             >
               {sortedAndFilteredBuyers.length === 0 ? (
@@ -193,7 +216,9 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
                   const match = matchedBuyers.find((m) => String(m.buyerId) === String(b.id));
                   return (
                     <option key={b.id} value={b.id}>
-                      {match ? `[Matched: ${match.matchType}] ` : ''}
+                      {match
+                        ? `[${match.confidence}${match.requiresReview ? ' — Review' : ''}: ${match.matchType}] `
+                        : ''}
                       {b.companyName ? `${b.companyName} — ${b.name}` : b.name}
                       {b.projectTracker?.length ? ` (${b.projectTracker.length} projects)` : ''}
                     </option>
@@ -201,6 +226,25 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
                 })
               )}
             </select>
+            {selectedMatch && (
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] space-y-1 ${
+                  selectedMatch.requiresReview
+                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+                    : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                }`}
+              >
+                <div className="font-semibold">
+                  Match Confidence: {selectedMatch.confidence} ({selectedMatch.matchType}
+                  {selectedMatch.matchedPartyRole ? ` via ${selectedMatch.matchedPartyRole}` : ''})
+                </div>
+                {selectedMatch.evidence.map((ev, i) => (
+                  <div key={i} className="opacity-90">
+                    · {ev}
+                  </div>
+                ))}
+              </div>
+            )}
             {alreadyTracked && (
               <div className="text-[11px] text-amber-600 dark:text-amber-400">
                 Note: This address already exists in {selectedBuyer?.name}'s Project Tracker.
@@ -247,7 +291,7 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="text-[11px] text-gray-500 dark:text-gray-400 block mb-1">
-                Bought For ($)
+                Land Acq. ($)
               </label>
               <input
                 type="number"
@@ -258,7 +302,7 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
             </div>
             <div>
               <label className="text-[11px] text-gray-500 dark:text-gray-400 block mb-1">
-                Est. Value / Sold ($)
+                Resale Price ($)
               </label>
               <input
                 type="number"
@@ -291,6 +335,34 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
             </div>
           </div>
 
+          {typeof permit.valuation === 'number' && permit.valuation > 0 && (
+            <div className="text-[11px] text-gray-500 dark:text-gray-400">
+              Permit Construction Valuation:{' '}
+              <span className="font-mono text-gray-800 dark:text-gray-200">
+                ${Math.round(permit.valuation).toLocaleString()}
+              </span>{' '}
+              (kept separate from Land Acquisition &amp; Resale Price; does not change buyer criteria).
+            </div>
+          )}
+
+          {needsManualReview && (
+            <label className="flex items-start gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={manualReviewConfirmed}
+                onChange={(e) => setManualReviewConfirmed(e.target.checked)}
+                className="mt-0.5 accent-amber-500"
+              />
+              <span>
+                I manually verified this association.
+                {permit.reviewStatus && permit.reviewStatus !== 'qualified'
+                  ? ` This permit is currently ${permit.reviewStatus.toUpperCase()} by data validation.`
+                  : ' This buyer match is marked for manual review.'}
+                {' '}Linking adds a project entry only and does not confirm buyer eligibility or alter criteria.
+              </span>
+            </label>
+          )}
+
           <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-gray-200 dark:border-gray-700">
             <button
               type="button"
@@ -301,7 +373,7 @@ export const AddToProjectTrackerModal: React.FC<AddToProjectTrackerModalProps> =
             </button>
             <button
               type="submit"
-              disabled={isSaving || !selectedBuyer}
+              disabled={isSaving || !selectedBuyer || (needsManualReview && !manualReviewConfirmed)}
               className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-50 inline-flex items-center gap-1.5"
             >
               <Check size={14} />

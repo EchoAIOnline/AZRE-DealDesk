@@ -38,6 +38,7 @@ import { LoiDesigner } from './components/LoiDesigner/LoiDesigner';
 import { MarketOracle } from './components/MarketOracle/MarketOracle';
 import { MessageCenter } from './components/MessageCenter/MessageCenter';
 import { AzreToolsView } from './components/AzreTools/AzreToolsView';
+import { AzrePieEngine } from './components/AzreTools/AzrePieEngine';
 import { UploadQueue } from './components/UploadQueue';
 import { WebEmbedModal } from './components/Shared/WebEmbedModal';
 import { GeminiChat } from './components/GeminiChat/GeminiChat';
@@ -2488,6 +2489,8 @@ export default function App() {
   if (isAuthChecking) return (<div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex items-center justify-center"><Loader2 className="animate-spin text-blue-500" size={32} /></div>);
   if (!isAuthenticated) return <LoginForm onLogin={handleLogin} />;
 
+  const isFullScreenRoute = location.pathname === '/azre-pie';
+
   return (
     <div className="flex h-screen bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 font-sans overflow-hidden">
       {showDuplicateNotification && (<div className="fixed top-4 right-4 z-[100] bg-red-600/90 text-white px-6 py-4 rounded-xl shadow-2xl backdrop-blur-md animate-in slide-in-from-right-10 fade-in duration-300 flex items-center gap-4 border border-white/20"><div className="bg-white/20 p-2 rounded-full"><AlertCircle size={24} className="text-white" /></div><div><div className="font-black text-lg">Duplicate Property</div><div className="text-sm text-red-100 font-medium">Opening existing record...</div></div></div>)}
@@ -2499,20 +2502,23 @@ export default function App() {
           </div>
       )}
 
-      <Sidebar 
-          isSidebarCollapsed={isSidebarCollapsed}
-          setSidebarCollapsed={setSidebarCollapsed}
-          isMobileMenuOpen={isMobileMenuOpen}
-          setIsMobileMenuOpen={setIsMobileMenuOpen}
-          currentUser={currentUser}
-          onlineUsersCount={onlineUsersCount}
-          setShowOnlineUsersModal={setShowOnlineUsersModal}
-          setShowSettings={setShowSettings}
-      />
+      {!isFullScreenRoute && (
+        <Sidebar 
+            isSidebarCollapsed={isSidebarCollapsed}
+            setSidebarCollapsed={setSidebarCollapsed}
+            isMobileMenuOpen={isMobileMenuOpen}
+            setIsMobileMenuOpen={setIsMobileMenuOpen}
+            currentUser={currentUser}
+            onlineUsersCount={onlineUsersCount}
+            setShowOnlineUsersModal={setShowOnlineUsersModal}
+            setShowSettings={setShowSettings}
+        />
+      )}
       
-      {isMobileMenuOpen && (<div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsMobileMenuOpen(false)} />)}
+      {!isFullScreenRoute && isMobileMenuOpen && (<div className="fixed inset-0 bg-black/50 z-40 md:hidden backdrop-blur-sm" onClick={() => setIsMobileMenuOpen(false)} />)}
       
       <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden relative">
+          {!isFullScreenRoute && (
           <div className="bg-white dark:bg-gray-800 dark:bg-gradient-to-r dark:from-[#172235] dark:via-[#19253a] dark:to-[#172235] border-b border-gray-200 dark:border-gray-700/80 p-3 md:p-4 shadow-lg flex justify-between items-center z-10 shrink-0 gap-4">
               <div className="flex items-center gap-3 md:gap-4">
                   <div className="md:hidden"><button onClick={() => setIsMobileMenuOpen(true)} className="bg-blue-600 p-2.5 rounded-lg hover:bg-blue-500 transition-colors shadow-sm"><Menu size={24} className="text-white" /></button></div>
@@ -2554,6 +2560,7 @@ export default function App() {
                   </button>
               </div>
           </div>
+          )}
           
           <main className="flex-1 min-h-0 overflow-y-auto relative bg-gray-50 dark:bg-gray-900">
              <Routes>
@@ -2672,6 +2679,16 @@ export default function App() {
                     onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
                     onViewWholesaler={(wholesaler) => { setEditingWholesaler(wholesaler); setShowAddWholesalerModal(true); }}
                     onAddDealFromAnalyzer={(address, offerPrice) => handleAddDeal({ address, offerPrice, pipelineType: "mls" })}
+                 />
+               } />
+               <Route path="/azre-pie" element={
+                 <AzrePieEngine
+                    deals={deals}
+                    buyers={buyers}
+                    onViewDeal={(deal) => { setDealModalZIndex('z-[120]'); setEditingDeal(deal); }}
+                    onUpdateBuyer={(id, updates) => handleUpdateBuyer(String(id), updates)}
+                    onViewBuyer={(buyer) => { setBuyerModalZIndex('z-[140]'); setEditingBuyer(buyer); setShowAddBuyerModal(true); }}
+                    onBack={() => navigate('/azre-tools')}
                  />
                } />
                <Route path="/tasks" element={

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type express from "express";
+import { pieMcpTools, executePieMcpTool } from "./pieMcpTools.ts";
 
 // Initialize SES client lazily
 let sesClient: any = null;
@@ -517,7 +518,7 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
     process.env.DEALDESK_PLUGIN_ARCHIVE = 'true';
   }
   app.post("/api/ai/plugin", makeDealDeskPluginHandler({ createClient, services: { zillow, sendEmail, geminiComps, geminiChat } }));
-  app.all('/api/mcp', makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat }));
+  app.all('/api/mcp', makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat, pieTools: pieMcpTools, executePieTool: executePieMcpTool }));
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api/mcp'], (_req, res) => res.json(resourceMetadata));
 
   // --- AI Employee Operating Endpoint ---

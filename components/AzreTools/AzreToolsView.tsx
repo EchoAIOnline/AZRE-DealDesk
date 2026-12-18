@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Wrench,
   TrendingUp,
@@ -16,7 +17,6 @@ import { LoiDesigner } from '../LoiDesigner/LoiDesigner';
 import { CalendarView } from '../Calendar/CalendarView';
 import { DealAnalyzer } from '../DealAnalyzer/DealAnalyzer';
 import { HarListBuilder } from './HarListBuilder';
-import { AzrePieEngine } from './AzrePieEngine';
 import { TasksManager } from '../Tasks/TasksManager';
 import { Agent, Buyer, Deal, Wholesaler, User } from '../../types';
 
@@ -152,12 +152,19 @@ export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
   onViewWholesaler,
   onAddDealFromAnalyzer,
 }) => {
-  const [activeTool, setActiveTool] = useState<AzreToolId | null>(initialTool);
+  const navigate = useNavigate();
+  const [activeTool, setActiveTool] = useState<AzreToolId | null>(
+    initialTool === 'azre-pie' ? null : initialTool
+  );
   const [toolSearch, setToolSearch] = useState('');
 
   useEffect(() => {
+    if (initialTool === 'azre-pie') {
+      navigate('/azre-pie', { replace: true });
+      return;
+    }
     setActiveTool(initialTool);
-  }, [initialTool]);
+  }, [initialTool, navigate]);
 
   useEffect(() => {
     if (!activeTool) return;
@@ -194,7 +201,13 @@ export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
             <button
               key={tool.id}
               type="button"
-              onClick={() => setActiveTool(tool.id)}
+              onClick={() => {
+                if (tool.id === 'azre-pie') {
+                  navigate('/azre-pie');
+                } else {
+                  setActiveTool(tool.id);
+                }
+              }}
               title={tool.subtitle}
               className="group flex flex-col items-center gap-3 p-4 rounded-2xl hover:bg-gray-200/60 dark:hover:bg-white/5 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all duration-150 select-none"
             >
@@ -270,15 +283,6 @@ export const AzreToolsView: React.FC<AzreToolsViewProps> = ({
                 <DealAnalyzer onAddDeal={onAddDealFromAnalyzer} />
               )}
               {activeTool === 'har-list-builder' && <HarListBuilder />}
-              {activeTool === 'azre-pie' && (
-                <AzrePieEngine
-                  deals={deals}
-                  buyers={buyers}
-                  onViewDeal={onViewDeal}
-                  onUpdateBuyer={onUpdateBuyer}
-                  onViewBuyer={onViewBuyer}
-                />
-              )}
               {activeTool === 'tasks' && (
                 <TasksManager
                   deals={deals}

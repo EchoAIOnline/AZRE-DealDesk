@@ -59,7 +59,9 @@ export async function verifyIdentity(token, { consent = false, keySet = jwks } =
   return payload;
 }
 
-export function createHostedServer(db, { identity, writes = false, zillow, sendEmail, geminiComps, geminiChat } = {}) {
+export function createHostedServer(db, { identity, writes = false, zillow, sendEmail, geminiComps, geminiChat, pieTools = [], executePieTool } = {}) {
+  const readPieTools = Array.isArray(pieTools) ? pieTools.filter(tool => !tool.write) : [];
+  const writePieTools = Array.isArray(pieTools) ? pieTools.filter(tool => tool.write) : [];
   const available = [
     ...readTools,
     ...workspaceReadTools,
@@ -67,7 +69,8 @@ export function createHostedServer(db, { identity, writes = false, zillow, sendE
     ...dashboardReadTools,
     ...zillowTools,
     ...readServiceTools,
-    ...(writes ? [...operationalTools, ...writeServiceTools, ...dashboardWriteTools, ...userWriteTools] : []),
+    ...readPieTools,
+    ...(writes ? [...operationalTools, ...writeServiceTools, ...dashboardWriteTools, ...userWriteTools, ...writePieTools] : []),
   ];
 
   const server = new Server({ name: 'azre-dealdesk', version: '0.6.0' }, {
@@ -193,6 +196,12 @@ export function createHostedServer(db, { identity, writes = false, zillow, sendE
         } else {
           result = { url, data, saved: false };
         }
+      } else if (Array.isArray(pieTools) && pieTools.includes(tool) && executePieTool) {
+        if (tool.write && !writes) throw new DomainError('WRITES_DISABLED', 'Operational write permission is required for this PIE action.');
+        result = await executePieTool(db, ORGANIZATION, name, input, {
+          writes,
+          actorLabel: identity?.email || identity?.sub || 'DealDesk MCP',
+        });
       } else {
         result = await invoke(name, input, {
           writes: false,
@@ -220,7 +229,7 @@ export function createHostedServer(db, { identity, writes = false, zillow, sendE
   return server;
 }
 
-export function makeHostedHandler({ createClient, env = process.env, verify = verifyIdentity, zillow = undefined, sendEmail = undefined, geminiComps = undefined, geminiChat = undefined }) {
+export function makeHostedHandler({ createClient, env = process.env, verify = verifyIdentity, zillow = undefined, sendEmail = undefined, geminiComps = undefined, geminiChat = undefined, pieTools = [], executePieTool = undefined }) {
   return async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -274,7 +283,7 @@ export function makeHostedHandler({ createClient, env = process.env, verify = ve
       });
     }
     const writes = grants.some(grant => grant.operational_writes === true) && typeof identity.session_id === 'string';
-    const server = createHostedServer(db, { identity, writes, zillow, sendEmail, geminiComps, geminiChat });
+    const server = createHostedServer(db, { identity, writes, zillow, sendEmail, geminiComps, geminiChat, pieTools, executePieTool });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => { void transport.close(); void server.close(); });
     try {
