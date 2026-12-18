@@ -84,16 +84,16 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     county: 'Fulton / DeKalb',
     tier: 'hybrid',
     supportMode: 'arcgis_plus_worker',
-    collectionMethod: 'ArcGIS REST API; verify current permitting system transition (Accela).',
+    collectionMethod: 'ArcGIS REST API (live building_permit_featureLayer/0, rolling 2024–2026 permits) + optional Accela worker.',
     refreshCadence: 'Daily / Live API',
     arcgisQueryUrl:
-      'https://services5.arcgis.com/5RxyIIJ9boPdptdo/ArcGIS/rest/services/Building_Permit_Tracker/FeatureServer/2/query',
+      'https://services5.arcgis.com/5RxyIIJ9boPdptdo/ArcGIS/rest/services/building_permit_featureLayer/FeatureServer/0/query',
     portalUrl: 'https://aca-prod.accela.com/ATLANTA_GA/customization/common/home.aspx',
-    notes: 'Verify live transition between Building Permit Tracker FeatureServer and Accela Citizen Access.',
+    notes: 'Updated to building_permit_featureLayer/0 (39k+ records, live through Nov 2026). Legacy Building_Permit_Tracker/2 stopped Nov 2024.',
     sourceLinks: [
       {
-        label: 'Building Permit Tracker (ArcGIS)',
-        url: 'https://services5.arcgis.com/5RxyIIJ9boPdptdo/ArcGIS/rest/services/Building_Permit_Tracker/FeatureServer/2',
+        label: 'Building Permits Live Layer (ArcGIS)',
+        url: 'https://services5.arcgis.com/5RxyIIJ9boPdptdo/ArcGIS/rest/services/building_permit_featureLayer/FeatureServer/0',
       },
       {
         label: 'Accela Citizen Access',
@@ -114,7 +114,7 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     collectionMethod: 'ArcGIS data-layer discovery and extraction.',
     refreshCadence: 'Daily / Configurable FeatureServer',
     portalUrl: 'https://www.brookhavenga.gov/192/Land-Development-Transparency',
-    notes: 'Configure discovered FeatureServer/MapServer query URL in Jurisdictions settings.',
+    notes: 'City GIS REST (gis.brookhavenga.gov) exposes Parcels, Address Points, and Code Enforcement only — no public building permit FeatureServer found. Use worker/CSV import or paste a discovered endpoint.',
     sourceLinks: [
       {
         label: 'Land Development Transparency',
@@ -150,7 +150,7 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     refreshCadence: 'Daily via ArcGIS / Worker',
     arcgisQueryUrl: 'https://gis.miltonga.gov/arcgis/rest/services/Permits_Portal/FeatureServer/42/query',
     portalUrl: 'https://www.miltonga.gov/CityView',
-    notes: 'Includes OwnerName, PrimaryContractor, Valuation, and COSignedDate. Verify dataset freshness.',
+    notes: 'Includes OwnerName, PrimaryContractor, Valuation, and COSignedDate. Public Permits_Portal/42 stopped updating Sep 2024; newer permits require CityView worker/import.',
     sourceLinks: [
       { label: 'CityView Permitting Portal', url: 'https://www.miltonga.gov/CityView' },
       { label: 'Milton On Demand GIS', url: 'https://ondemand-miltonga.hub.arcgis.com/' },
@@ -240,6 +240,7 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     arcgisQueryUrl:
       'https://services3.arcgis.com/jEYjQXUX2JTVoctH/arcgis/rest/services/Building_Permits/FeatureServer/0/query',
     portalUrl: 'https://bsaonline.com/Home/MunicipalityHome?uid=2417',
+    notes: 'Historical ArcGIS Building_Permits ends Oct 2020 (newest monthly layer Nov 2021). Current permits require BS&A worker or CSV/XLSX import.',
     sourceLinks: [
       { label: 'BS&A Online Permitting', url: 'https://bsaonline.com/Home/MunicipalityHome?uid=2417' },
       {
@@ -258,6 +259,7 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     refreshCadence: 'Monthly PDFs + Daily Worker',
     reportIndexUrls: ['https://www.cityofsouthfultonga.gov/2870/Monthly-Reports'],
     portalUrl: 'https://www.sagesgov.com/southfulton-ga/portal/search.aspx',
+    notes: 'Official Monthly Reports PDF page ends at July 2023; newer permits require SagesGov worker or CSV/XLSX import.',
     sourceLinks: [
       { label: 'SagesGov Public Permit Search', url: 'https://www.sagesgov.com/southfulton-ga/portal/search.aspx' },
       { label: 'Monthly Permit Reports (PDFs)', url: 'https://www.cityofsouthfultonga.gov/2870/Monthly-Reports' },
@@ -287,9 +289,10 @@ export const JURISDICTION_DEFINITIONS: JurisdictionDefinition[] = [
     county: 'Cherokee',
     tier: 'hybrid',
     supportMode: 'live_html',
-    collectionMethod: 'HTML extraction and browser automation (Cherokee Status).',
+    collectionMethod: 'Live HTML extraction (Cherokee Status BD/DE/ER forms with separated Contractor, Applicant, and Owner).',
     refreshCadence: 'Daily',
     portalUrl: 'https://www.cherokeecountyga.gov/cherokeestatus/permit-applications.php',
+    notes: 'Collects live Building (BD), Demolition (DE), and Erosion Control (ER) applications directly from Cherokee Status.',
     sourceLinks: [
       {
         label: 'Cherokee Status Permit Applications',

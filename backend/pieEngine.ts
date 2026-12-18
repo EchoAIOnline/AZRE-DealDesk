@@ -181,7 +181,7 @@ function toIsoDate(value: unknown): string | null {
   const s = String(value).trim();
   if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const slash = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  const slash = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
   if (slash) {
     const mm = slash[1].padStart(2, '0');
     const dd = slash[2].padStart(2, '0');
@@ -1258,6 +1258,72 @@ function parseGenericTabularPdf(
   return results;
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
+
+function scorePdfReportRecency(text: string, href: string): number {
+  const combined = `${text} ${href}`.replace(/\u00a0/g, ' ');
+  // 1. Month name + 4-digit year (use the latest match if it's a date range like "Nov 23, 2026 - Nov 27, 2026")
+  let best = 0;
+  const namedMatches = combined.matchAll(
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s*[-_,./\s]?\s*(?:(\d{1,2})(?:st|nd|rd|th)?[-_,./\s]+)?(20\d{2})\b/gi
+  );
+  for (const m of namedMatches) {
+    const month = MONTH_NAME_MAP[m[1].toLowerCase()] || 0;
+    const day = m[2] ? Math.min(31, Number(m[2])) : 1;
+    const year = Number(m[3]);
+    if (year >= 2015 && year <= 2035 && month >= 1 && month <= 12) {
+      best = Math.max(best, year * 10000 + month * 100 + day);
+    }
+  }
+  if (best > 0) return best;
+
+  // 2. Numeric MM.YYYY or MM-YYYY (e.g. douglasville-monthly-permit-report-10.2026.pdf)
+  const mmYyyy = combined.matchAll(/\b(0?[1-9]|1[0-2])[.\-_](20\d{2})\b/g);
+  for (const m of mmYyyy) {
+    const year = Number(m[2]);
+    const month = Number(m[1]);
+    if (year >= 2015 && year <= 2035) {
+      best = Math.max(best, year * 10000 + month * 100 + 1);
+    }
+  }
+  if (best > 0) return best;
+
+  // 3. Compact MMDDYYYY (e.g. 06152026)
+  const compact = combined.matchAll(/\b(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(20\d{2})\b/g);
+  for (const m of compact) {
+    const year = Number(m[3]);
+    const month = Number(m[1]);
+    const day = Number(m[2]);
+    if (year >= 2015 && year <= 2035) {
+      best = Math.max(best, year * 10000 + month * 100 + day);
+    }
+  }
+  if (best > 0) return best;
+
+  // 4. Short MM-DD-YY (e.g. 11-23-26-11-27-26)
+  const shortY = combined.matchAll(/\b(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])-(2\d)\b/g);
+  for (const m of shortY) {
+    const year = 2000 + Number(m[3]);
+    const month = Number(m[1]);
+    const day = Number(m[2]);
+    best = Math.max(best, year * 10000 + month * 100 + day);
+  }
+  return best;
+}
+
 async function collectPdfJurisdiction(
   def: JurisdictionDefinition,
   maxReports = 2
@@ -1267,7 +1333,8 @@ async function collectPdfJurisdiction(
     throw new Error(`No PDF report index configured for ${def.name}.`);
   }
 
-  const discoveredPdfUrls: string[] = [];
+  const discovered = new Map<string, { url: string; score: number; order: number; label: string }>();
+  let order = 0;
   for (const idxUrl of indexUrls) {
     validateExternalMunicipalUrl(idxUrl);
     const res = await fetch(idxUrl, {
@@ -1280,19 +1347,22 @@ async function collectPdfJurisdiction(
     const base = new URL(idxUrl);
 
     $('a[href]').each((_, el) => {
-      const href = ($(el).attr('href') || '').trim();
-      if (!href) return;
-      const lower = href.toLowerCase();
+      const rawHref = ($(el).attr('href') || '').trim().replace(/\?amp;/g, '?');
+      if (!rawHref) return;
+      const lower = rawHref.toLowerCase();
       const isMatch =
         lower.includes('.pdf') ||
         lower.includes('/documentcenter/view/') ||
         (lower.includes('/documents/d/') && lower.includes('permit'));
       if (!isMatch) return;
       try {
-        const abs = new URL(href, base).toString();
+        const abs = new URL(rawHref, base).toString();
         validateExternalMunicipalUrl(abs);
-        if (!discoveredPdfUrls.includes(abs)) {
-          discoveredPdfUrls.push(abs);
+        const label = cleanStr($(el).text());
+        const score = scorePdfReportRecency(label, abs);
+        const existing = discovered.get(abs);
+        if (!existing || score > existing.score) {
+          discovered.set(abs, { url: abs, score, order: existing?.order ?? order++, label });
         }
       } catch {
         // Ignore invalid/disallowed hrefs
@@ -1300,21 +1370,21 @@ async function collectPdfJurisdiction(
     });
   }
 
-  if (discoveredPdfUrls.length === 0) {
+  if (discovered.size === 0) {
     return {
       records: [],
       note: 'No downloadable PDF report links found on index page.',
     };
   }
 
-  // Prefer newest year/month links (Douglasville/Gwinnett put newest at top or highest year)
-  const prioritized =
-    def.id === 'douglasville'
-      ? [...discoveredPdfUrls].reverse().slice(0, maxReports)
-      : discoveredPdfUrls.slice(0, maxReports);
+  // Always prioritize newest parsed report date descending (handles chronological & reverse-chronological municipal pages)
+  const prioritized = Array.from(discovered.values())
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.order - b.order))
+    .slice(0, maxReports);
 
   const allRecords: RawPermitInput[] = [];
-  for (const pdfUrl of prioritized) {
+  for (const item of prioritized) {
+    const pdfUrl = item.url;
     try {
       const downloadUrl =
         def.id === 'gwinnett' && !pdfUrl.includes('download=true')
@@ -1346,59 +1416,171 @@ async function collectPdfJurisdiction(
     }
   }
 
+  const pickedLabels = prioritized.map((p) => p.label || p.url.split('/').pop()).filter(Boolean).join('; ');
   return {
     records: allRecords,
-    note: `Scanned ${prioritized.length} report PDF(s) from ${discoveredPdfUrls.length} discovered links.`,
+    note: `Scanned ${prioritized.length} newest report PDF(s) from ${discovered.size} discovered links${pickedLabels ? ` (${pickedLabels})` : ''}.`,
   };
 }
 
-async function collectCherokeeHtml(def: JurisdictionDefinition): Promise<{ records: RawPermitInput[]; note?: string; workerFallback?: boolean }> {
-  const reportUrl = 'https://www.cherokeecountyga.gov/cherokeestatus/permit-applications-report.php';
-  validateExternalMunicipalUrl(reportUrl);
-  const res = await fetch(reportUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': 'Mozilla/5.0 (compatible; AZRE-PIE/1.0)',
-    },
-    body: 'd=30',
-    signal: AbortSignal.timeout(12000),
-  });
-  const html = await res.text();
+function parseCherokeeCards(html: string, sourceUrl: string): RawPermitInput[] {
   const $ = cheerio.load(html);
   const records: RawPermitInput[] = [];
 
-  $('table tr').each((idx, tr) => {
-    if (idx === 0) return;
-    const cells = $(tr)
-      .find('td')
-      .map((_, td) => cleanStr($(td).text()))
-      .get();
-    if (cells.length < 3) return;
-    const permitNumber = cells[0];
-    const address = cells.find((c) => /\d+\s+[A-Za-z]/.test(c)) || cells[1];
-    if (!permitNumber || !address) return;
+  $('.cs-wrapper').each((_, wrap) => {
+    const $wrap = $(wrap);
+    const permitNumber = cleanStr($wrap.find('#app a').first().text());
+    if (!permitNumber) return;
+
+    let workDescription = '';
+    let rawType = '';
+    let appliedDate: string | null = null;
+    let status = 'Pending';
+    let contractorName: string | undefined;
+    let applicantName: string | undefined;
+    let ownerName: string | undefined;
+    let address = '';
+    let city = 'Cherokee County';
+    let zip: string | undefined;
+    let parcelId: string | undefined;
+
+    $wrap.find('.cs-section').each((__, sec) => {
+      const $sec = $(sec);
+      const label = cleanStr($sec.find('.label').first().text()).toLowerCase();
+      if (!label) return;
+
+      const clone = $sec.clone();
+      clone.find('.label').remove();
+      const bodyText = cleanStr(clone.text());
+
+      if (label === 'description') {
+        workDescription = bodyText;
+      } else if (label === 'type') {
+        rawType = bodyText;
+      } else if (label === 'date entered') {
+        appliedDate = cleanIsoDate(bodyText);
+      } else if (label === 'status') {
+        status = bodyText || 'Pending';
+      } else if (label === 'contacts') {
+        $sec.find('span.link .clickable').each((___, nameEl) => {
+          const contactName = cleanStr($(nameEl).text());
+          const roleText = cleanStr($(nameEl).parent().next('div').text()).toLowerCase();
+          if (!contactName) return;
+          if (/contractor/.test(roleText) && !contractorName) contractorName = contactName;
+          else if (/owner/.test(roleText) && !ownerName) ownerName = contactName;
+          else if (/applicant/.test(roleText) && !applicantName) applicantName = contactName;
+        });
+      } else if (label === 'locations') {
+        const rawLoc = cleanStr($sec.find('span.clickable').first().text());
+        parcelId = cleanStr($sec.find('p').first().text()) || undefined;
+        // e.g. "812 High Brooke Tr Canton, GA30115"
+        const locMatch = rawLoc.match(/^(.+?)\s+([A-Za-z][A-Za-z\s.'-]{2,25}),\s*GA\s*(\d{5})?$/i);
+        if (locMatch) {
+          address = cleanStr(locMatch[1]);
+          city = cleanStr(locMatch[2]);
+          zip = locMatch[3] || undefined;
+        } else {
+          address = rawLoc;
+        }
+      }
+    });
+
+    if (!address) return;
     records.push({
       permitNumber,
       address,
-      city: 'Cherokee County',
+      city,
       state: 'GA',
-      rawType: cells[2] || 'Permit Application',
-      status: cells[3] || 'Submitted',
-      appliedDate: toIsoDate(cells.find((c) => /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(c))),
+      zip,
+      parcelId,
+      rawType: rawType || 'Building Permit',
+      workDescription: workDescription || undefined,
+      status,
+      appliedDate,
+      contractorName,
+      applicantName,
+      ownerName,
       sourceType: 'html',
-      sourceUrl: reportUrl,
+      sourceUrl,
     });
   });
 
+  return records;
+}
+
+async function collectCherokeeHtml(
+  _def: JurisdictionDefinition,
+  daysBack = 30
+): Promise<{ records: RawPermitInput[]; note?: string; workerFallback?: boolean }> {
+  const reportUrl = 'https://www.cherokeecountyga.gov/cherokeestatus/permit-applications-report.php';
+  validateExternalMunicipalUrl(reportUrl);
+
+  const dParam = daysBack <= 7 ? '7' : daysBack <= 14 ? '14' : daysBack <= 21 ? '21' : '30';
+  const types = [
+    { code: 'BD', maxPages: 2 },
+    { code: 'DE', maxPages: 1 },
+    { code: 'ER', maxPages: 1 },
+  ];
+
+  const dedup = new Map<string, RawPermitInput>();
+  const summaryParts: string[] = [];
+
+  for (const t of types) {
+    let typeCount = 0;
+    for (let page = 0; page < t.maxPages; page++) {
+      const body = new URLSearchParams({
+        d: dParam,
+        recordstart: String(page * 50),
+        application_number: '',
+        descript: '',
+        contact_name: '',
+        street_address: '',
+        pin: '',
+        map: '',
+        filter: 'dateentered',
+        sortorder: 'desc',
+        bythis: t.code,
+      });
+      try {
+        const res = await fetch(reportUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'User-Agent': 'Mozilla/5.0 (compatible; AZRE-PIE/1.0)',
+          },
+          body: body.toString(),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) break;
+        const html = await res.text();
+        const parsed = parseCherokeeCards(html, reportUrl);
+        if (parsed.length === 0) break;
+        for (const rec of parsed) {
+          if (!dedup.has(rec.permitNumber)) {
+            dedup.set(rec.permitNumber, rec);
+            typeCount++;
+          }
+        }
+        if (parsed.length < 45) break;
+      } catch {
+        break;
+      }
+    }
+    if (typeCount > 0) summaryParts.push(`${t.code}:${typeCount}`);
+  }
+
+  const records = Array.from(dedup.values());
   if (records.length === 0) {
     return {
       records: [],
       workerFallback: true,
-      note: 'Cherokee Status requires interactive browser session or CSV/Excel export.',
+      note: 'Cherokee Status returned no parseable permit cards; requires interactive browser session or CSV/Excel export.',
     };
   }
-  return { records };
+  return {
+    records,
+    note: `Collected ${records.length} live Cherokee Status applications (${summaryParts.join(', ')}).`,
+  };
 }
 
 async function dispatchPlaywrightWorker(
