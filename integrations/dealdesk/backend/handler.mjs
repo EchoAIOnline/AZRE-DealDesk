@@ -48,12 +48,25 @@ const sendEmailSchema = z.object({
   fromAddress: z.email().optional(),
 });
 
+const pieReadActions = [
+  'pie_search_permits',
+  'pie_search_developers',
+  'pie_get_project_history',
+  'pie_search_geo',
+  'pie_get_deeds_and_sales',
+  'pie_get_buyer_matches',
+  'pie_get_collection_health',
+];
+const pieWriteActions = ['pie_submit_association_for_review'];
+const pieActions = [...pieReadActions, ...pieWriteActions];
+
 const requestSchema = z.object({
   action: z.enum([
     'read', 'create', 'update', 'delete', 'append_note', 'archive', 'restore',
     'move_deal', 'move_contact', 'send_email', 'zillow_scrape', 'gemini_comps', 'gemini_chat',
     'create_user', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'log_activity',
     'match_comp_investors', 'link_comp_to_buyer',
+    ...pieActions,
   ]),
   table: z.enum(tables).optional(),
   id: recordId.optional(),
@@ -201,7 +214,7 @@ export async function executeOperation(db, input, config) {
   if (!org) fail('CONFIGURATION', 'Plugin organization is not configured.');
   const services = config.services || {};
 
-  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'match_comp_investors'];
+  const readOnlyActions = ['read', 'gemini_comps', 'gemini_chat', 'get_dashboard', 'get_custom_dashboards', 'get_dashboard_widgets', 'get_activity_feed', 'match_comp_investors', ...pieReadActions];
   const isWrite =
     !readOnlyActions.includes(req.action) &&
     !(req.action === 'zillow_scrape' && !req.create_deal);
@@ -211,6 +224,16 @@ export async function executeOperation(db, input, config) {
   }
   if (['archive', 'restore'].includes(req.action) && !config.archive) {
     fail('ARCHIVE_DISABLED', 'Archiving is disabled on the DealDesk backend.');
+  }
+
+  // --- AZRE Permit Intelligence Engine (PIE) Actions ---
+  if (pieActions.includes(req.action)) {
+    if (!services.pie) fail('SERVICE_UNAVAILABLE', 'AZRE PIE service is not configured.');
+    const pieInput = req.payload && typeof req.payload === 'object' ? req.payload : {};
+    return await services.pie(db, org, req.action, pieInput, {
+      writes: Boolean(config.writes),
+      actorLabel: 'DealDesk Plugin',
+    });
   }
 
   // --- Service Actions ---

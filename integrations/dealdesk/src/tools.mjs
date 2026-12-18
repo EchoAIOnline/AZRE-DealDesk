@@ -464,6 +464,122 @@ define(
   true,
 );
 
+// AZRE Permit Intelligence Engine (PIE) tools
+define(
+  'pie_search_permits',
+  'Search AZRE Permit Intelligence Engine (PIE) permits by keyword, jurisdiction, ZIP, subdivision, parcel, or category. By default returns qualified records only (excludes flagged/multifamily/commercial/lot-combination records unless includeFlagged is true).',
+  z.object({
+    search: z.string().trim().max(200).optional(),
+    jurisdictionId: z.string().trim().max(60).optional(),
+    zip: z.string().trim().max(15).optional(),
+    subdivision: z.string().trim().max(120).optional(),
+    parcelId: z.string().trim().max(80).optional(),
+    category: z.string().trim().max(100).optional(),
+    luxuryOnly: z.boolean().optional(),
+    includeFlagged: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_search_permits', payload: args }),
+);
+define(
+  'pie_search_developers',
+  'Search PIE developer dossiers with separated roles (economic developer, owner, contractor, applicant, architect), associated LLCs, principals, project/permit counts, and buyer match evidence.',
+  z.object({
+    search: z.string().trim().max(200).optional(),
+    matchedOnly: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_search_developers', payload: args }),
+);
+define(
+  'pie_get_project_history',
+  'Retrieve full development project history, permit milestones, and historical ownership/deed chain for a parcel or street address. Optionally includes live Cobb ResCom_Inspections lookup when jurisdictionId is "cobb".',
+  z.object({
+    parcelId: z.string().trim().max(80).optional(),
+    address: z.string().trim().max(240).optional(),
+    jurisdictionId: z.string().trim().max(60).optional(),
+    includeCobbInspections: z.boolean().optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_get_project_history', payload: args }),
+);
+define(
+  'pie_search_geo',
+  'Search PIE permits geographically by ZIP code, subdivision, jurisdiction, parcel ID, or lat/lng radius in miles (Haversine distance).',
+  z.object({
+    zip: z.string().trim().max(15).optional(),
+    subdivision: z.string().trim().max(120).optional(),
+    jurisdictionId: z.string().trim().max(60).optional(),
+    parcelId: z.string().trim().max(80).optional(),
+    lat: z.number().min(-90).max(90).optional(),
+    lng: z.number().min(-180).max(180).optional(),
+    radiusMiles: z.number().positive().max(100).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_search_geo', payload: args }),
+);
+define(
+  'pie_get_deeds_and_sales',
+  'Retrieve historical deed transfers, arm\'s-length land acquisitions, and completed-home resales stored in PIE. Distinguishes arm\'s-length warranty deeds from quitclaim, corrective, tax, and related-party transfers.',
+  z.object({
+    jurisdictionId: z.string().trim().max(60).optional(),
+    parcelId: z.string().trim().max(80).optional(),
+    address: z.string().trim().max(240).optional(),
+    search: z.string().trim().max(200).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_get_deeds_and_sales', payload: args }),
+);
+define(
+  'pie_get_buyer_matches',
+  'Retrieve suggested DealDesk buyer matches for PIE developers, including confidence level (Exact, Strong, Review), matched party role, requiresReview flag, and supporting token/email/phone evidence. Read-only; never associates buyers automatically.',
+  z.object({
+    search: z.string().trim().max(200).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_get_buyer_matches', payload: args }),
+);
+define(
+  'pie_get_collection_health',
+  'Retrieve PIE jurisdiction collection health and data-quality metrics: source-specific freshness status (live/lagging/stale), last collection date vs newest source record date, pagination exhaustion status, field completeness, and flagged record counts.',
+  z.object({
+    jurisdictionId: z.string().trim().max(60).optional(),
+  }).strict(),
+  false,
+  (args, client) => client.operate({ action: 'pie_get_collection_health', payload: args }),
+);
+define(
+  'pie_submit_association_for_review',
+  'Submit a proposed developer identity, LLC association, or DealDesk buyer/project link into the PIE Dispositions Manager Review Queue. Always saves as status "pending" — NEVER auto-creates buyers, modifies criteria, or edits Deals/Project Tracker records.',
+  z.object({
+    developerKey: z.string().trim().min(1).max(200),
+    developerName: z.string().trim().min(1).max(200),
+    associatedLlcs: z.array(z.string().trim().max(200)).max(50).optional(),
+    principals: z.array(z.string().trim().max(200)).max(50).optional(),
+    matchedBuyerId: z.string().trim().max(120).nullable().optional(),
+    matchedBuyerName: z.string().trim().max(200).nullable().optional(),
+    suggestedProjects: z.array(z.object({
+      projectKey: z.string().trim().max(300),
+      address: z.string().trim().max(240),
+      parcelId: z.string().trim().max(80).optional(),
+      jurisdictionId: z.string().trim().max(60),
+      permitNumber: z.string().trim().max(80).optional(),
+      role: z.string().trim().max(60).optional(),
+    }).strict()).max(50).optional(),
+    missingContactFields: z.array(z.string().trim().max(80)).max(20).optional(),
+    missingCriteriaFields: z.array(z.string().trim().max(80)).max(20).optional(),
+    evidence: z.array(z.string().trim().max(400)).max(30).optional(),
+    notes: z.string().trim().max(1000).optional(),
+  }).strict(),
+  true,
+  (args, client) => client.operate({ action: 'pie_submit_association_for_review', payload: args }),
+);
+
 export const coreReadToolNames = new Set([
   'search_deals', 'get_deal',
   'search_buyers', 'get_buyer',

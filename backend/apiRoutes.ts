@@ -517,7 +517,7 @@ Find 3 closed, on-market retail MLS sales, After Repaired Comparable sales withi
   if (!process.env.DEALDESK_PLUGIN_ARCHIVE) {
     process.env.DEALDESK_PLUGIN_ARCHIVE = 'true';
   }
-  app.post("/api/ai/plugin", makeDealDeskPluginHandler({ createClient, services: { zillow, sendEmail, geminiComps, geminiChat } }));
+  app.post("/api/ai/plugin", makeDealDeskPluginHandler({ createClient, services: { zillow, sendEmail, geminiComps, geminiChat, pie: executePieMcpTool } }));
   app.all('/api/mcp', makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat, pieTools: pieMcpTools, executePieTool: executePieMcpTool }));
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api/mcp'], (_req, res) => res.json(resourceMetadata));
 

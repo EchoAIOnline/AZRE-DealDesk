@@ -5,6 +5,7 @@ import zillowHandler from './zillow-data.js';
 import sendEmailHandler from './send-email.js';
 import geminiCompsHandler from './gemini/comps.js';
 import geminiChatHandler from './gemini/chat.js';
+import { pieMcpTools, executePieMcpTool } from '../backend/pieMcpTools.js';
 import { DomainError } from '../integrations/dealdesk/src/domain.mjs';
 
 async function invokeLocalHandler(handler: (req: any, res: any) => Promise<any>, body: any) {
@@ -59,4 +60,4 @@ export async function geminiChat(input: { message: string }) {
 }
 
 export const config = { maxDuration: 60 };
-export default makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat });
+export default makeHostedHandler({ createClient, zillow, sendEmail, geminiComps, geminiChat, pieTools: pieMcpTools, executePieTool: executePieMcpTool });

@@ -15,6 +15,18 @@ import {
   getBuyerProjectTrackerList,
 } from "../../shared/compProjectMatching.mjs";
 import { createUserDirect } from "../../integrations/dealdesk/src/users.mjs";
+import { executePieMcpTool } from "../../backend/pieMcpTools.js";
+
+const PIE_READ_ACTIONS = new Set([
+  "pie_search_permits",
+  "pie_search_developers",
+  "pie_get_project_history",
+  "pie_search_geo",
+  "pie_get_deeds_and_sales",
+  "pie_get_buyer_matches",
+  "pie_get_collection_health",
+]);
+const PIE_WRITE_ACTIONS = new Set(["pie_submit_association_for_review"]);
 
 const BLOCKED_TABLES = new Set(["Users", "PluginOAuthGrants"]);
 const SECRET_COLUMNS = ["supabaseKey", "twilioAuthToken", "mlsApiKey"];
@@ -240,6 +252,19 @@ export default async function handler(req: any, res: any) {
         return res.status(503).json({ error: "User creation requires SUPABASE_SERVICE_ROLE_KEY on server" });
       }
       const data = await createUserDirect(supabase, stripActionEnvelope(body), org);
+      return res.status(200).json({ success: true, data });
+    }
+
+    if (PIE_READ_ACTIONS.has(action) || PIE_WRITE_ACTIONS.has(action)) {
+      const writesEnabled = process.env.DEALDESK_PLUGIN_WRITES !== "false";
+      if (PIE_WRITE_ACTIONS.has(action) && !writesEnabled) {
+        return res.status(403).json({ error: "Writes are disabled on the DealDesk backend.", code: "WRITES_DISABLED" });
+      }
+      const pieInput = payload && typeof payload === "object" ? payload : stripActionEnvelope(body);
+      const data = await executePieMcpTool(supabase, org, action, pieInput, {
+        writes: writesEnabled,
+        actorLabel: "DealDesk API",
+      });
       return res.status(200).json({ success: true, data });
     }
 

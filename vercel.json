@@ -28,7 +28,7 @@
       "destination": "/api/dashboard-widgets"
     },
     {
-      "source": "/api/pie/(overview|permits|collect|import|config)",
+      "source": "/api/pie/(overview|permits|collect|import|config|deeds|import-deeds|ownership-chain|cobb-inspections|reviews)",
       "destination": "/api/pie?op=$1"
     },
     {
