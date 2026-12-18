@@ -38,11 +38,14 @@ import {
   Flag,
   Plus,
   Zap,
+  FolderPlus,
 } from 'lucide-react';
-import { Comparable, ConversationTrackerEntry, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry, QuickNoteOption } from '../../types';
+import { Comparable, ConversationTrackerEntry, Deal, OffMarketProperty, PhoneNumberDecisionStatus, PhoneNumberStatusEntry, QuickNoteOption } from '../../types';
 import { supabase } from '../../services/api';
 import { activityLogService } from '../../services/activityLogService';
 import { useAppStore } from '../../store/useAppStore';
+import { SUB_MARKETS, COUNTIES } from '../../constants';
+import { getLogTimestamp } from '../../services/utils';
 import { normalizeOffMarketLists } from './OffMarketPropertiesListModal';
 import {
   TextMessageTemplateModal,
@@ -79,6 +82,7 @@ interface OffMarketPropertyModalProps {
   onMoveToOwnerNotInterested?: (id: number) => Promise<void>;
   onRestore?: (id: number) => Promise<void>;
   onToggleInterested?: (property: OffMarketProperty) => Promise<void>;
+  onAddToPipeline?: (dealOverrides: Partial<Deal>) => Promise<void> | void;
   onAddToList?: (property: OffMarketProperty) => void;
   onLocateOnMap?: (address: string) => void;
   onNavigate?: (direction: 'prev' | 'next') => void;
@@ -1091,6 +1095,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   onMoveToOwnerNotInterested,
   onRestore,
   onToggleInterested,
+  onAddToPipeline,
   onAddToList,
   onLocateOnMap,
   onNavigate,
@@ -1104,6 +1109,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isTogglingInterested, setIsTogglingInterested] = useState(false);
+  const [isAddingToPipeline, setIsAddingToPipeline] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -2831,6 +2837,369 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
     }
   };
 
+  const buildDealOverridesFromRecord = (): Partial<Deal> => {
+    const getVal = (key: string): string => {
+      const fromForm = formState[key];
+      if (fromForm !== undefined) return String(fromForm).trim();
+      const fromProp = (property as Record<string, any>)[key];
+      return fromProp !== null && fromProp !== undefined ? String(fromProp).trim() : '';
+    };
+
+    const parseNumericField = (key: string): number => {
+      const raw = getVal(key);
+      if (!raw) return 0;
+      const cleaned = raw.replace(/[$,%\s,]/g, '');
+      const parsed = Number(cleaned);
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+
+    const streetAddress = getVal('Address');
+    const city = getVal('City');
+    const state = getVal('State');
+    const zip = getVal('Zip');
+    const combinedAddress = formatCombinedAddress(streetAddress, city, state, zip) || streetAddress;
+
+    // Match city to known SUB_MARKETS case-insensitively
+    const matchedSubMarket = city
+      ? SUB_MARKETS.find((sm) => sm.toLowerCase() === city.toLowerCase()) || city
+      : '';
+
+    // Match county to COUNTIES (which include " County" suffix)
+    const rawCounty = getVal('County');
+    const normalizedCountyBase = rawCounty.replace(/\s+county$/i, '').trim();
+    const matchedCounty = normalizedCountyBase
+      ? COUNTIES.find(
+          (c) => c.replace(/\s+county$/i, '').trim().toLowerCase() === normalizedCountyBase.toLowerCase()
+        ) || `${normalizedCountyBase} County`
+      : '';
+
+    // Normalize Property Type to EditDealModal dropdown options
+    const rawPropType = getVal('Property Type') || getVal('Land Use');
+    let mappedPropertyType = 'Single Family Residential';
+    if (rawPropType) {
+      const lower = rawPropType.toLowerCase();
+      if (/multi|duplex|triplex|quad|condo|town|apartment|mfr/.test(lower)) {
+        mappedPropertyType = 'Multi-Family Residential';
+      } else if (/comm|retail|office|indust|warehouse|mixed/.test(lower)) {
+        mappedPropertyType = 'Commercial';
+      } else if (/land|lot|vacant|acre|agric/.test(lower)) {
+        mappedPropertyType = 'Land';
+      } else if (/single|sfr|res|home|house|dwelling/.test(lower)) {
+        mappedPropertyType = 'Single Family Residential';
+      } else {
+        mappedPropertyType = rawPropType;
+      }
+    }
+
+    // Lot sqft (direct or computed from acres)
+    let lotSqftVal = Math.round(parseNumericField('Lot (Square Feet)'));
+    const lotAcresVal = parseNumericField('Lot (Acres)');
+    if (lotSqftVal <= 0 && lotAcresVal > 0) {
+      lotSqftVal = Math.round(lotAcresVal * 43560);
+    }
+
+    const yearBuiltRaw = Math.round(parseNumericField('Year Built'));
+    const yearBuilt = yearBuiltRaw > 0 ? yearBuiltRaw : undefined;
+
+    // Owner names & LLC detection
+    const llcPattern =
+      /\b(llc|l\.l\.c\.?|inc\.?|corp\.?|corporation|trust|holdings|investments|properties|capital|group|partners|lp|llp|estate|bank|association|hoa|enterprises|ventures|company|co\.)\b/i;
+    const ownerType = getVal('Owner Type');
+    const isEntityType = /llc|corp|comp|trust|entity|business|bank|estate|org/i.test(ownerType);
+
+    const ownerRecords: { slot: 1 | 2 | 3 | 4; name: string; phones: string[] }[] = [];
+    const allPhonesSet = new Set<string>();
+    const allPhones: string[] = [];
+
+    for (const slot of [1, 2, 3, 4] as const) {
+      const first = getVal(`Owner ${slot} First Name`);
+      const last = getVal(`Owner ${slot} Last Name`);
+      const fullName = [first, last].filter(Boolean).join(' ').trim();
+      const phones: string[] = [];
+      for (const pIdx of [1, 2, 3] as const) {
+        const phoneVal = getVal(`Owner ${slot} Phone Number ${pIdx}`);
+        if (phoneVal) {
+          phones.push(phoneVal);
+          const normKey = phoneVal.replace(/\D/g, '') || phoneVal.toLowerCase();
+          if (!allPhonesSet.has(normKey)) {
+            allPhonesSet.add(normKey);
+            allPhones.push(phoneVal);
+          }
+        }
+      }
+      if (fullName || phones.length > 0) {
+        ownerRecords.push({ slot, name: fullName, phones });
+      }
+    }
+
+    const entityNames: string[] = [];
+    const personalNames: string[] = [];
+    ownerRecords.forEach((rec, idx) => {
+      if (!rec.name) return;
+      if (llcPattern.test(rec.name) || (isEntityType && idx === 0)) {
+        entityNames.push(rec.name);
+      } else {
+        personalNames.push(rec.name);
+      }
+    });
+
+    const ownerLLCName = entityNames.join(', ') || null;
+    const ownerPersonalName = personalNames.join(', ') || null;
+
+    const ownerMailingAddress = formatCombinedAddress(
+      getVal('Owner Mailing Address'),
+      getVal('Owner Mailing City'),
+      getVal('Owner Mailing State'),
+      getVal('Owner Mailing Zip')
+    );
+
+    // Format comparable helper ensuring Deal Comparable shape
+    const toDealComp = (comp: Comparable | null): Comparable =>
+      comp
+        ? {
+            address: comp.address || '',
+            saleDate: comp.saleDate || '',
+            salePrice: Number(comp.salePrice) || 0,
+            ...(comp.sqft !== undefined && comp.sqft !== null ? { sqft: Number(comp.sqft) || 0 } : {}),
+            ...(comp.softenerPercent !== undefined && comp.softenerPercent !== null
+              ? { softenerPercent: Number(comp.softenerPercent) || 0 }
+              : {}),
+          }
+        : { address: '', saleDate: '', salePrice: 0 };
+
+    // Latest outreach contact date & status
+    const allTrackerLogs: { kind: string; entry: ConversationTrackerEntry }[] = [
+      ...textMessageLogs.map((entry) => ({ kind: 'Text Message', entry })),
+      ...phoneCallLogs.map((entry) => ({ kind: 'Phone Call', entry })),
+      ...conversationLogs.map((entry) => ({ kind: 'Conversation', entry })),
+    ];
+
+    let latestContactMs = 0;
+    for (const item of allTrackerLogs) {
+      if (!item.entry.loggedAt) continue;
+      const ms = new Date(item.entry.loggedAt).getTime();
+      if (Number.isFinite(ms) && ms > latestContactMs) {
+        latestContactMs = ms;
+      }
+    }
+    const lastContactDate =
+      latestContactMs > 0 ? new Date(latestContactMs).toISOString().slice(0, 10) : null;
+
+    let contactStatus = 'Agent Not Contacted Yet';
+    if (conversationLogs.length > 0) {
+      contactStatus = 'Waiting To Hear Back';
+    } else if (phoneCallLogs.length > 0) {
+      contactStatus = 'First Call, No Answer';
+    } else if (textMessageLogs.length > 0) {
+      contactStatus = 'Sent Initial Text Message';
+    }
+
+    // Build logs preserving notes + outreach tracker history
+    const logs: string[] = [
+      `${getLogTimestamp()}: Imported from Off-Market Scouter${!isNewProperty ? ` (ID #${property.id})` : ''}`,
+    ];
+
+    const pendingNote = newNoteText.trim();
+    if (pendingNote) {
+      const userName = (currentUser?.name || currentUser?.email || 'User').trim();
+      logs.push(formatStampedOffMarketNote(pendingNote, userName));
+    }
+
+    for (const entry of noteEntries) {
+      if (entry && entry.trim()) logs.push(entry.trim());
+    }
+
+    const sortedTrackerLogs = [...allTrackerLogs].sort((a, b) => {
+      const aMs = a.entry.loggedAt ? new Date(a.entry.loggedAt).getTime() : 0;
+      const bMs = b.entry.loggedAt ? new Date(b.entry.loggedAt).getTime() : 0;
+      return bMs - aMs;
+    });
+    for (const { kind, entry } of sortedTrackerLogs) {
+      const stamp = entry.loggedAtEst || (entry.loggedAt ? formatNoteEstTimestamp(entry.loggedAt) : '');
+      const who = entry.loggedBy || 'User';
+      const targetBits = [entry.ownerName, entry.ownerPhoneNumber].filter(Boolean).join(' • ');
+      const suffix = targetBits ? ` (${targetBits})` : '';
+      logs.push(`${who}${stamp ? ` • ${stamp}` : ''} - [${kind}] ${entry.message}${suffix}`);
+    }
+
+    const phoneStatusEntries = Object.values(phoneNumberStatusMap);
+    for (const st of phoneStatusEntries) {
+      if (st?.phoneNumber && st?.status) {
+        logs.push(
+          `Phone Status (${st.ownerName || `Owner ${st.ownerNumber}`}): ${st.phoneNumber} — ${st.status}`
+        );
+      }
+    }
+
+    // Build structured listingDescription preserving every remaining Off-Market Scouter field
+    const descSections: string[] = [];
+    const pushSection = (heading: string, pairs: [string, string][]) => {
+      const nonEmpty = pairs.filter(([, v]) => v !== '');
+      if (nonEmpty.length === 0) return;
+      descSections.push(`${heading}:\n${nonEmpty.map(([k, v]) => `• ${k}: ${v}`).join('\n')}`);
+    };
+
+    const lists = normalizeOffMarketLists(property['Off Market List']);
+    const formatBoolNum = (raw: string): string => {
+      if (raw === '1' || raw.toLowerCase() === 'true' || raw.toLowerCase() === 'yes') return 'Yes';
+      if (raw === '0' || raw.toLowerCase() === 'false' || raw.toLowerCase() === 'no') return 'No';
+      return raw;
+    };
+
+    pushSection('Off-Market Scouter Overview', [
+      ['Source Record ID', !isNewProperty ? `#${property.id}` : ''],
+      ['Status', getVal('Status')],
+      ['Off-Market Lists', lists.join(', ')],
+      ['APN / Parcel #', getVal('APN')],
+      ['Subdivision', getVal('Subdivision')],
+      ['Legal Description', getVal('Legal Description')],
+    ]);
+
+    pushSection('Property Details', [
+      ['Property Type', getVal('Property Type')],
+      ['Property Use', getVal('Property Use')],
+      ['Land Use', getVal('Land Use')],
+      ['Units Count', getVal('Units Count')],
+      ['# of Stories', getVal('# of Stories')],
+      ['Lot (Acres)', getVal('Lot (Acres)')],
+      ['Lot (Square Feet)', getVal('Lot (Square Feet)')],
+      ['Garage Type', getVal('Garage Type')],
+      ['Garage Square Feet', getVal('Garage Square Feet')],
+      ['Carport', getVal('Carport')],
+      ['Carport Area', getVal('Carport Area')],
+      ['Air Conditioning Type', getVal('Air Conditioning Type')],
+      ['Heating Type', getVal('Heating Type')],
+      ['# of Fireplaces', getVal('# of Fireplaces')],
+    ]);
+
+    pushSection('Owner & Occupancy Details', [
+      ['Owner Type', ownerType],
+      ['Owner Occupied', formatBoolNum(getVal('Owner Occupied'))],
+      ['Vacant?', formatBoolNum(getVal('Vacant?'))],
+      ['DNC Status', dncStatus ? `YES${dncDateTime ? ` (${formatNoteEstTimestamp(dncDateTime)})` : ''}` : ''],
+      ...ownerRecords.map((rec): [string, string] => [
+        `Owner ${rec.slot}`,
+        [rec.name || 'Unnamed', rec.phones.length > 0 ? rec.phones.join(', ') : '']
+          .filter(Boolean)
+          .join(' — '),
+      ]),
+      ...phoneStatusEntries.map((st): [string, string] => [
+        `Flagged Phone (${st.ownerName || `Owner ${st.ownerNumber}`})`,
+        `${st.phoneNumber || ''} — ${st.status || ''}`.trim(),
+      ]),
+    ]);
+
+    pushSection('Valuation & Equity', [
+      ['Estimated Value', getVal('Estimated Value') ? `$${formatDollarInput(getVal('Estimated Value'))}` : ''],
+      ['Zillow Estimate', getVal('Zillow Estimate') ? `$${formatDollarInput(getVal('Zillow Estimate'))}` : ''],
+      ['Estimated Equity', getVal('Estimated Equity') ? `$${formatDollarInput(getVal('Estimated Equity'))}` : ''],
+      ['Estimated Equity %', getVal('Estimated Equity Percent') ? `${getVal('Estimated Equity Percent')}%` : ''],
+      ['Market Value', getVal('Market Value') ? `$${formatDollarInput(getVal('Market Value'))}` : ''],
+      ['Market Land Value', getVal('Market Land Value') ? `$${formatDollarInput(getVal('Market Land Value'))}` : ''],
+      ['Market Improvement Value', getVal('Market Improvement Value') ? `$${formatDollarInput(getVal('Market Improvement Value'))}` : ''],
+      ['Market Improvement %', getVal('Market Improvement Percentage')],
+    ]);
+
+    pushSection('Sale & Mortgage Details', [
+      ['Last Sale Date', getVal('Last Sale Date')],
+      ['Last Sale Amount', getVal('Last Sale Amount') ? `$${formatDollarInput(getVal('Last Sale Amount'))}` : ''],
+      ['Ownership Length (Months)', getVal('Ownership Length (Months)')],
+      ['Ownership Length (Years)', getVal('Ownership Length (Years)')],
+      ['Open Mortgage Balance', getVal('Open Mortgage Balance') ? `$${formatDollarInput(getVal('Open Mortgage Balance'))}` : ''],
+      ['Mortgage Interest Rate', getVal('Recorded Mortgage Interest Rate')],
+      ['Mortgage Document Date', getVal('Mortgage Document Date')],
+      ['Mortgage Loan Type', getVal('Mortgage Loan Type')],
+      ['Lender Name', getVal('Lender Name')],
+      ['Deed Type', getVal('Deed Type')],
+      ['Position', getVal('Position')],
+    ]);
+
+    pushSection('Tax & Assessment', [
+      ['Tax Amount', getVal('Tax Amount') ? `$${formatDollarInput(getVal('Tax Amount'))}` : ''],
+      ['Assessment Year', getVal('Assessment Year')],
+      ['Assessed Total Value', getVal('Assessed Total Value') ? `$${formatDollarInput(getVal('Assessed Total Value'))}` : ''],
+      ['Assessed Land Value', getVal('Assessed Land Value') ? `$${formatDollarInput(getVal('Assessed Land Value'))}` : ''],
+      ['Assessed Improvement Value', getVal('Assessed Improvement Value') ? `$${formatDollarInput(getVal('Assessed Improvement Value'))}` : ''],
+      ['Assessed Improvement %', getVal('Assessed Improvement Percentage')],
+    ]);
+
+    pushSection('Foreclosure & Auction Details', [
+      ['Default Amount', getVal('Default Amount') ? `$${formatDollarInput(getVal('Default Amount'))}` : ''],
+      ['Opening bid', getVal('Opening bid') ? `$${formatDollarInput(getVal('Opening bid'))}` : ''],
+      ['Recording Date', getVal('Recording Date')],
+      ['Auction Date', getVal('Auction Date')],
+      ['Auction Time', getVal('Auction Time')],
+      ['Auction Courthouse', getVal('Auction Courthouse')],
+      ['Auction Address', getVal('Auction Address')],
+      ['Auction City State', getVal('Auction City State')],
+    ]);
+
+    return {
+      pipelineType: 'off-market',
+      queueStatus: 'In Pipeline',
+      listingType: 'Off-Market',
+      forSaleBy: 'Owner',
+      offerDecision: 'No Offer Made Yet',
+      address: combinedAddress,
+      subMarket: matchedSubMarket,
+      county: matchedCounty,
+      neighborhood: getVal('Subdivision') || undefined,
+      propertyType: mappedPropertyType,
+      bedrooms: parseNumericField('Bedrooms'),
+      bathrooms: parseNumericField('Bathrooms'),
+      sqft: Math.round(parseNumericField('Living Square Feet')),
+      lotSqft: lotSqftVal,
+      yearBuilt,
+      offerPrice: parseCurrencyInputNumber(getVal('My Estimated Offer')),
+      listPrice: 0,
+      ownerLLCName,
+      ownerPersonalName,
+      ownerAddress: ownerMailingAddress || null,
+      ownerPhones: allPhones,
+      lastContactDate,
+      contactStatus,
+      logs,
+      listingDescription: descSections.join('\n\n'),
+      renovationARV: renovationARV !== null && Number.isFinite(renovationARV) ? Math.round(renovationARV) : 0,
+      renovationSizeAdjustedARV:
+        renovationSizeAdjustedARV !== null && Number.isFinite(renovationSizeAdjustedARV)
+          ? Math.round(renovationSizeAdjustedARV)
+          : null,
+      renovationARVToggle,
+      renovationComparable1: toDealComp(renovationComps[0]),
+      renovationComparable2: toDealComp(renovationComps[1]),
+      renovationComparable3: toDealComp(renovationComps[2]),
+      newConstructionARV:
+        newConstructionARV !== null && Number.isFinite(newConstructionARV)
+          ? Math.round(newConstructionARV)
+          : 0,
+      newConstructionSizeAdjustedARV:
+        newConstructionSizeAdjustedARV !== null && Number.isFinite(newConstructionSizeAdjustedARV)
+          ? Math.round(newConstructionSizeAdjustedARV)
+          : null,
+      newConstructionARVToggle,
+      newConstructionComparable1: toDealComp(newConstructionComps[0]),
+      newConstructionComparable2: toDealComp(newConstructionComps[1]),
+      newConstructionComparable3: toDealComp(newConstructionComps[2]),
+      arvCalculationType: newConstructionARVToggle ? 'new_construction' : 'renovation',
+    };
+  };
+
+  const handleAddToPipelineClick = async () => {
+    if (!onAddToPipeline || isAddingToPipeline) return;
+    setIsAddingToPipeline(true);
+    setSaveError(null);
+    try {
+      const dealOverrides = buildDealOverridesFromRecord();
+      await onAddToPipeline(dealOverrides);
+      onClose();
+    } catch (err: any) {
+      setSaveError(err?.message || 'Failed to add property to Off-Market Pipeline.');
+    } finally {
+      setIsAddingToPipeline(false);
+    }
+  };
+
   const fullAddress = [
     formState['Address'],
     formState['City'],
@@ -2921,6 +3290,23 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                     />
                   )}
                   <span>I&apos;m Interested</span>
+                </button>
+              )}
+
+              {onAddToPipeline && (
+                <button
+                  type="button"
+                  disabled={isAddingToPipeline || isDeleting}
+                  onClick={handleAddToPipelineClick}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border flex items-center gap-1.5 transition-colors disabled:opacity-60 bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+                  title="Add To Off-Market Pipeline"
+                >
+                  {isAddingToPipeline ? (
+                    <Loader2 size={14} className="animate-spin text-emerald-500" />
+                  ) : (
+                    <FolderPlus size={14} className="text-emerald-500" />
+                  )}
+                  <span>Add To Pipeline</span>
                 </button>
               )}
 
@@ -4671,7 +5057,7 @@ export const OffMarketPropertyModal: React.FC<OffMarketPropertyModalProps> = ({
                     className="px-3 py-1.5 text-xs font-bold rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/70 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40 flex items-center gap-1.5 disabled:opacity-50 transition-colors"
                   >
                     {isDeleting ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-                    <span>Delete</span>
+                    <span>Decision</span>
                     <ChevronDown size={13} />
                   </button>
                   {isMoveMenuOpen && (

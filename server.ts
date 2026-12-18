@@ -85,11 +85,11 @@ async function startServer() {
       throw err;
     });
 
-  // Warm API routes in the background after Vite finishes cold start so initial page requests stay uncontended
+  // Warm API routes in the background after initial page requests settle so cold Vite startup stays uncontended
   frontendReadyPromise.finally(() => {
     const timer = setTimeout(() => {
       ensureApiReady().catch(() => {});
-    }, 5000);
+    }, 15000);
     timer.unref?.();
   });
 

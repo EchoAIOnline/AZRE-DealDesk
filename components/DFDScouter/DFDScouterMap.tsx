@@ -193,7 +193,7 @@ const extractAddressDetailsFromGeocoderResult = (
 };
 
 interface DFDScouterMapProps {
-    handleAddDeal: (overrides?: Partial<Deal>) => void;
+    handleAddDeal: (overrides?: Partial<Deal>) => Promise<void> | void;
     globalSearchQuery?: string;
 }
 
@@ -2267,6 +2267,13 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
                     onToggleInterested={
                         selectedProperty.id > 0 ? handleToggleInterested : undefined
                     }
+                    onAddToPipeline={
+                        selectedProperty.id > 0
+                            ? async (dealOverrides) => {
+                                  await handleAddDeal(dealOverrides);
+                              }
+                            : undefined
+                    }
                     onAddToList={selectedProperty.id > 0 ? handleOpenAddToList : undefined}
                     onLocateOnMap={handleLocateProperty}
                     onNavigate={
@@ -2339,7 +2346,7 @@ export const DFDScouterMap: React.FC<DFDScouterMapProps> = ({ handleAddDeal }) =
 };
 
 interface DFDMapContentProps {
-    handleAddDeal: (overrides?: Partial<Deal>) => void;
+    handleAddDeal: (overrides?: Partial<Deal>) => Promise<void> | void;
     onAddPropertyToList: (
         target: MapPropertyListTarget,
         addressDetails: MapAddressDetails
